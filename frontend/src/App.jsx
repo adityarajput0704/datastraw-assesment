@@ -1,7 +1,10 @@
 import React from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import ToastContainer from './components/common/Toast.jsx';
+import Coverage from './pages/Coverage.jsx';
+import Dashboard from './pages/Dashboard.jsx';
 import Leaves from './pages/Leaves.jsx';
+import Roster from './pages/Roster.jsx';
 import Setup from './pages/Setup.jsx';
 import { RosterProvider, useRosterContext } from './state/RosterContext.jsx';
 
@@ -72,9 +75,9 @@ function AppShell() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
         <Routes>
-          <Route path="/" element={<PlaceholderPage title="Dashboard" />} />
-          <Route path="/roster" element={<PlaceholderPage title="Roster" />} />
-          <Route path="/coverage" element={<PlaceholderPage title="Coverage" />} />
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/roster" element={<Roster />} />
+          <Route path="/coverage" element={<Coverage />} />
           <Route path="/issues" element={<PlaceholderPage title="Issues" />} />
           <Route path="/leaves" element={<Leaves />} />
           <Route path="/setup" element={<Setup />} />

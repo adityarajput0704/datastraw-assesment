@@ -108,4 +108,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 3: Pure `ValidationEngine` with all 18 issue codes, delta validation by scope, fingerprint matching, and acceptance-reopening on `details_hash` changes
 - [x] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, `/plans`, `/jobs/{id}`, `/plans/{id}/roster` (5 views), and `/plans/{id}/coverage`
 - [x] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query, assignment delete pre-check)
-- [ ] Phase 6: Roster page (5 views in one grid, coverage strip, issue markers, Generate + job polling), Coverage heatmap, and Dashboard
+- [x] Phase 6: Roster page (`RosterGrid` with 5 views, `CoverageStrip`, status colours, issue markers, job polling), `Coverage` heatmap, and `Dashboard`
+- [ ] Phase 7: Manual cell edits (`CellPopover`, auto-lock, delta validation), `Issues` page with grouped cards & acknowledge-with-reason, and server-enforced `Publish` gate
