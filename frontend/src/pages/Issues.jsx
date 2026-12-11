@@ -1,0 +1,228 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import Badge from '../components/common/Badge.jsx';
+import MonthPicker from '../components/common/MonthPicker.jsx';
+import IssueList from '../components/issues/IssueList.jsx';
+import { useBrands, usePods, useProcesses } from '../api/masterHooks.js';
+import {
+  useAcknowledgeIssue,
+  useIssues,
+  usePlans,
+  usePublishPlan,
+  useValidatePlan,
+} from '../api/planHooks.js';
+import { useRosterContext } from '../state/RosterContext.jsx';
+
+export default function Issues() {
+  const navigate = useNavigate();
+  const { state, dispatch, pushToast } = useRosterContext();
+  const [filters, setFilters] = useState({
+    severity: '',
+    state: 'OPEN',
+    brand: '',
+    process: '',
+    pod: '',
+    level: '',
+  });
+
+  const { data: plans = [] } = usePlans(state.month);
+  const { data: brands = [] } = useBrands();
+  const { data: processes = [] } = useProcesses();
+  const { data: pods = [] } = usePods();
+
+  const selectedPlan =
+    plans.find((p) => p.id === state.selectedPlanId) || plans[0] || null;
+
+  useEffect(() => {
+    if (selectedPlan && state.selectedPlanId !== selectedPlan.id) {
+      dispatch({ type: 'SET_PLAN_ID', planId: selectedPlan.id });
+    }
+  }, [selectedPlan, state.selectedPlanId, dispatch]);
+
+  const { data: issues = [], isLoading } = useIssues(selectedPlan?.id, filters);
+  const ackMut = useAcknowledgeIssue(selectedPlan?.id);
+  const validateMut = useValidatePlan(selectedPlan?.id);
+  const publishMut = usePublishPlan(selectedPlan?.id);
+
+  const publishFailures = [];
+  if (selectedPlan) {
+    if (selectedPlan.status !== 'DRAFT') publishFailures.push(`Plan status is ${selectedPlan.status}`);
+    if (selectedPlan.is_stale) publishFailures.push('Plan is stale — run Re-check first');
+    if (selectedPlan.open_blocker_count > 0) {
+      publishFailures.push(`${selectedPlan.open_blocker_count} open BLOCKER issue(s)`);
+    }
+  }
+  const canPublish = selectedPlan && publishFailures.length === 0;
+
+  const handleAcknowledge = async (issue, reason) => {
+    try {
+      await ackMut.mutateAsync({ issueId: issue.id, reason });
+      pushToast(`Issue ${issue.code} accepted`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const handleHighlight = (items) => {
+    const cells = items
+      .filter((i) => i.date && i.employee_id)
+      .map((i) => ({ employeeId: i.employee_id, date: i.date }));
+    dispatch({ type: 'SET_HIGHLIGHT', cells });
+    navigate('/roster');
+  };
+
+  const handlePublish = async () => {
+    try {
+      await publishMut.mutateAsync();
+      pushToast('Roster published!', 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Issues & Publish Gate</h1>
+          <p className="text-sm text-slate-500">
+            Review grouped conflicts, resolve or accept BLOCKERs with a reason, and publish.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthPicker
+            value={state.month}
+            onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
+          />
+          {selectedPlan && (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await validateMut.mutateAsync();
+                  pushToast(
+                    `Validated: ${res.issues_opened.length} opened, ${res.issues_closed.length} closed`,
+                    'info',
+                  );
+                }}
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Re-validate
+              </button>
+              <button
+                type="button"
+                disabled={!canPublish || publishMut.isPending}
+                title={canPublish ? 'Publish draft roster' : publishFailures.join(' · ')}
+                onClick={handlePublish}
+                className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600"
+              >
+                Publish Roster
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {selectedPlan && publishFailures.length > 0 && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center gap-2">
+          <Badge color="amber">Publish Blocked</Badge>
+          <span>{publishFailures.join(' · ')}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3">
+        <select
+          aria-label="Filter severity"
+          value={filters.severity}
+          onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All Severities</option>
+          <option value="BLOCKER">BLOCKER</option>
+          <option value="WARNING">WARNING</option>
+          <option value="INFO">INFO</option>
+        </select>
+        <select
+          aria-label="Filter state"
+          value={filters.state}
+          onChange={(e) => setFilters({ ...filters, state: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All States</option>
+          <option value="OPEN">OPEN</option>
+          <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+        <select
+          aria-label="Filter pod"
+          value={filters.pod}
+          onChange={(e) => setFilters({ ...filters, pod: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All Pods</option>
+          {pods.map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter brand"
+          value={filters.brand}
+          onChange={(e) => setFilters({ ...filters, brand: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All Brands</option>
+          {brands.map((b) => (
+            <option key={b.id} value={String(b.id)}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter process"
+          value={filters.process}
+          onChange={(e) => setFilters({ ...filters, process: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All Processes</option>
+          {processes.map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter level"
+          value={filters.level}
+          onChange={(e) => setFilters({ ...filters, level: e.target.value })}
+          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+        >
+          <option value="">All Levels</option>
+          <option value="FIXED">FIXED</option>
+          <option value="REST">REST</option>
+          <option value="COVERAGE">COVERAGE</option>
+          <option value="SOFT">SOFT</option>
+          <option value="PLAN">PLAN</option>
+        </select>
+      </div>
+
+      {!selectedPlan ? (
+        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+          No plan selected for {state.month}.
+        </div>
+      ) : isLoading ? (
+        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+          Loading issues...
+        </div>
+      ) : (
+        <IssueList
+          issues={issues}
+          onHighlight={handleHighlight}
+          onAcknowledge={handleAcknowledge}
+        />
+      )}
+    </div>
+  );
+}

@@ -109,4 +109,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, `/plans`, `/jobs/{id}`, `/plans/{id}/roster` (5 views), and `/plans/{id}/coverage`
 - [x] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query, assignment delete pre-check)
 - [x] Phase 6: Roster page (`RosterGrid` with 5 views, `CoverageStrip`, status colours, issue markers, job polling), `Coverage` heatmap, and `Dashboard`
-- [ ] Phase 7: Manual cell edits (`CellPopover`, auto-lock, delta validation), `Issues` page with grouped cards & acknowledge-with-reason, and server-enforced `Publish` gate
+- [x] Phase 7: Manual edits (`CellPopover`, auto-lock, HTTP 409 concurrency, delta validation toast), `Issues` page with grouped cards & BLOCKER accept-with-reason, and server-enforced `Publish` gate
+- [ ] Phase 8: Leave impact preview (what-if), stale plan `Re-check`, `SuggestionEngine` + Apply, `RepairEngine` + diff + Apply, revised drafts, CSV export, and Audit page

@@ -72,3 +72,93 @@ export function useJobStatus(jobId) {
     },
   });
 }
+
+export function useEditEntries(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/entries`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['coverage', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['plans'] });
+    },
+  });
+}
+
+export function useLockCells(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/entries/lock`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+    },
+  });
+}
+
+export function useIssues(planId, filters = {}) {
+  const qs = new URLSearchParams();
+  if (filters.severity) qs.set('severity', filters.severity);
+  if (filters.state) qs.set('state', filters.state);
+  if (filters.brand) qs.set('brand', filters.brand);
+  if (filters.process) qs.set('process', filters.process);
+  if (filters.pod) qs.set('pod', filters.pod);
+  if (filters.level) qs.set('level', filters.level);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return useQuery({
+    queryKey: ['issues', planId, filters],
+    queryFn: () => apiFetch(`/plans/${planId}/issues${suffix}`),
+    enabled: Boolean(planId),
+  });
+}
+
+export function useAcknowledgeIssue(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ issueId, reason }) =>
+      apiFetch(`/issues/${issueId}/acknowledge`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['plans'] });
+    },
+  });
+}
+
+export function useValidatePlan(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch(`/plans/${planId}/validate`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+    },
+  });
+}
+
+export function usePublishPlan(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch(`/plans/${planId}/publish`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+    },
+  });
+}

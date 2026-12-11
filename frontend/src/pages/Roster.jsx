@@ -4,14 +4,16 @@ import Badge from '../components/common/Badge.jsx';
 import Legend from '../components/common/Legend.jsx';
 import Modal from '../components/common/Modal.jsx';
 import MonthPicker from '../components/common/MonthPicker.jsx';
+import CellPopover from '../components/roster/CellPopover.jsx';
 import CoverageStrip from '../components/roster/CoverageStrip.jsx';
 import RosterGrid from '../components/roster/RosterGrid.jsx';
 import ViewTabs from '../components/roster/ViewTabs.jsx';
-import { useBrands, useEmployees, usePods, useProcesses } from '../api/masterHooks.js';
+import { useAssignments, useBrands, useEmployees, usePods, useProcesses } from '../api/masterHooks.js';
 import {
   useGeneratePlan,
   useJobStatus,
   usePlans,
+  usePublishPlan,
   useRoster,
 } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
@@ -23,11 +25,13 @@ export default function Roster() {
   const [genName, setGenName] = useState('');
   const [restVsCov, setRestVsCov] = useState('');
   const [activeJobId, setActiveJobId] = useState(null);
+  const [selectedCell, setSelectedCell] = useState(null); // { employee, cell }
 
   const { data: pods = [] } = usePods();
   const { data: brands = [] } = useBrands();
   const { data: processes = [] } = useProcesses();
   const { data: employees = [] } = useEmployees();
+  const { data: assignments = [] } = useAssignments();
   const { data: plans = [] } = usePlans(state.month);
 
   const selectedPlan =
@@ -40,7 +44,18 @@ export default function Roster() {
   }, [selectedPlan, state.selectedPlanId, dispatch]);
 
   const generateMut = useGeneratePlan();
+  const publishMut = usePublishPlan(selectedPlan?.id);
   const { data: jobData } = useJobStatus(activeJobId);
+
+  const publishFailures = [];
+  if (selectedPlan) {
+    if (selectedPlan.status !== 'DRAFT') publishFailures.push(`Status is ${selectedPlan.status}`);
+    if (selectedPlan.is_stale) publishFailures.push('Plan is stale — run Re-check');
+    if (selectedPlan.open_blocker_count > 0) {
+      publishFailures.push(`${selectedPlan.open_blocker_count} open BLOCKER(s)`);
+    }
+  }
+  const canPublish = selectedPlan && publishFailures.length === 0;
 
   useEffect(() => {
     if (!jobData) return;
@@ -129,6 +144,24 @@ export default function Roster() {
               Generating roster ({jobData?.status || 'QUEUED'})...
             </span>
           )}
+          {selectedPlan && selectedPlan.status === 'DRAFT' && (
+            <button
+              type="button"
+              disabled={!canPublish || publishMut.isPending}
+              title={canPublish ? 'Publish roster' : publishFailures.join(' · ')}
+              onClick={async () => {
+                try {
+                  await publishMut.mutateAsync();
+                  pushToast('Roster published!', 'success');
+                } catch (err) {
+                  pushToast(err.message, 'error');
+                }
+              }}
+              className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600"
+            >
+              Publish
+            </button>
+          )}
           <button
             type="button"
             disabled={Boolean(activeJobId)}
@@ -172,10 +205,22 @@ export default function Roster() {
           <RosterGrid
             roster={rosterData}
             highlightedCells={state.highlightedCells}
+            onCellSelect={(empId, cell) => {
+              const row = rosterData?.rows?.find((r) => r.employee.id === empId);
+              if (row) setSelectedCell({ employee: row.employee, cell });
+            }}
           />
           <CoverageStrip
             days={rosterData?.days || []}
             coverage={rosterData?.coverage || []}
+          />
+          <CellPopover
+            plan={selectedPlan}
+            employee={selectedCell?.employee}
+            cell={selectedCell?.cell}
+            assignments={assignments}
+            processes={processes}
+            onClose={() => setSelectedCell(null)}
           />
         </div>
       )}

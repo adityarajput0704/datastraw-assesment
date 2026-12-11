@@ -31,6 +31,7 @@ class PlanSummaryOut(BaseModel):
     id: int
     month: str
     version: int
+    revision: int = 1
     name: str
     status: PlanStatus
     parent_plan_id: int | None
