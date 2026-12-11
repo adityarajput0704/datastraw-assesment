@@ -122,6 +122,7 @@ def create_app() -> FastAPI:
         assignments,
         brands,
         calendars,
+        changes,
         employees,
         issues,
         leaves,
@@ -142,6 +143,7 @@ def create_app() -> FastAPI:
         leaves.router,
         plans.router,
         issues.router,
+        changes.router,
         settings_router.router,
     ):
         app.include_router(r, prefix=api_prefix)

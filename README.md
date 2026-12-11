@@ -110,4 +110,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query, assignment delete pre-check)
 - [x] Phase 6: Roster page (`RosterGrid` with 5 views, `CoverageStrip`, status colours, issue markers, job polling), `Coverage` heatmap, and `Dashboard`
 - [x] Phase 7: Manual edits (`CellPopover`, auto-lock, HTTP 409 concurrency, delta validation toast), `Issues` page with grouped cards & BLOCKER accept-with-reason, and server-enforced `Publish` gate
-- [ ] Phase 8: Leave impact preview (what-if), stale plan `Re-check`, `SuggestionEngine` + Apply, `RepairEngine` + diff + Apply, revised drafts, CSV export, and Audit page
+- [x] Phase 8: Leave what-if impact preview (`ImpactPreview`), stale plan `Re-check`, `SuggestionEngine` + Apply, `RepairEngine` + `DiffViewer` + Apply, revised drafts, CSV export, and `Audit` page
+- [ ] Phase 9: Final verification (`Dockerfile` end-to-end, `SEED_ON_STARTUP=true`, acceptance tests, `DEMO.md`, final `README.md`)

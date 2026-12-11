@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import ToastContainer from './components/common/Toast.jsx';
+import Audit from './pages/Audit.jsx';
 import Coverage from './pages/Coverage.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Issues from './pages/Issues.jsx';
@@ -82,7 +83,7 @@ function AppShell() {
           <Route path="/issues" element={<Issues />} />
           <Route path="/leaves" element={<Leaves />} />
           <Route path="/setup" element={<Setup />} />
-          <Route path="/audit" element={<PlaceholderPage title="Audit" />} />
+          <Route path="/audit" element={<Audit />} />
         </Routes>
       </main>
       <ToastContainer />

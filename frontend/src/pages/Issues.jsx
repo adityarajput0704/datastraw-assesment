@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Badge from '../components/common/Badge.jsx';
+import Modal from '../components/common/Modal.jsx';
 import MonthPicker from '../components/common/MonthPicker.jsx';
+import DiffViewer from '../components/issues/DiffViewer.jsx';
 import IssueList from '../components/issues/IssueList.jsx';
+import SuggestionList from '../components/issues/SuggestionList.jsx';
 import { useBrands, usePods, useProcesses } from '../api/masterHooks.js';
 import {
   useAcknowledgeIssue,
+  useApplyRepair,
   useIssues,
   usePlans,
   usePublishPlan,
+  useRecheckPlan,
+  useRepairPreview,
+  useRevisePlan,
   useValidatePlan,
 } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
@@ -42,7 +49,12 @@ export default function Issues() {
   const { data: issues = [], isLoading } = useIssues(selectedPlan?.id, filters);
   const ackMut = useAcknowledgeIssue(selectedPlan?.id);
   const validateMut = useValidatePlan(selectedPlan?.id);
+  const recheckMut = useRecheckPlan(selectedPlan?.id);
+  const reviseMut = useRevisePlan(selectedPlan?.id);
+  const repairPrevMut = useRepairPreview(selectedPlan?.id);
+  const repairApplyMut = useApplyRepair(selectedPlan?.id);
   const publishMut = usePublishPlan(selectedPlan?.id);
+  const [repairProposal, setRepairProposal] = useState(null);
 
   const publishFailures = [];
   if (selectedPlan) {
@@ -97,6 +109,51 @@ export default function Issues() {
           />
           {selectedPlan && (
             <>
+              {selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await recheckMut.mutateAsync();
+                    pushToast(
+                      `Re-checked: ${res.issues_opened.length} opened, ${res.issues_closed.length} closed`,
+                      'info',
+                    );
+                  }}
+                  className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+                >
+                  Re-check Stale Plan
+                </button>
+              )}
+              {selectedPlan.status === 'PUBLISHED' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const draft = await reviseMut.mutateAsync();
+                    dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
+                    pushToast(`Created revised draft v${draft.version}`, 'success');
+                  }}
+                  className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Create Revised Draft
+                </button>
+              )}
+              {selectedPlan.status === 'DRAFT' && (
+                <button
+                  type="button"
+                  disabled={repairPrevMut.isPending}
+                  onClick={async () => {
+                    try {
+                      const prop = await repairPrevMut.mutateAsync({ employee_ids: [], dates: [] });
+                      setRepairProposal(prop);
+                    } catch (err) {
+                      pushToast(err.message, 'error');
+                    }
+                  }}
+                  className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
+                >
+                  {repairPrevMut.isPending ? 'Repairing...' : 'Repair Locally'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
@@ -221,8 +278,40 @@ export default function Issues() {
           issues={issues}
           onHighlight={handleHighlight}
           onAcknowledge={handleAcknowledge}
+          renderSuggestions={(iss) =>
+            selectedPlan.status === 'DRAFT' ? (
+              <SuggestionList planId={selectedPlan.id} issue={iss} />
+            ) : null
+          }
         />
       )}
+
+      <Modal
+        open={Boolean(repairProposal)}
+        title="Local Repair Preview (Bounded Region)"
+        onClose={() => setRepairProposal(null)}
+      >
+        <DiffViewer
+          proposal={repairProposal}
+          applying={repairApplyMut.isPending}
+          onDiscard={() => setRepairProposal(null)}
+          onApply={async () => {
+            try {
+              const res = await repairApplyMut.mutateAsync({
+                proposed_entries: repairProposal.proposed_entries,
+                proposed_coverage: repairProposal.proposed_coverage,
+              });
+              pushToast(
+                `Repair applied: closed ${res.issues_closed?.length || 0} issue(s)`,
+                'success',
+              );
+              setRepairProposal(null);
+            } catch (err) {
+              pushToast(err.message, 'error');
+            }
+          }}
+        />
+      </Modal>
     </div>
   );
 }

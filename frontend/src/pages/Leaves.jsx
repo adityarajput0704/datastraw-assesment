@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { z } from 'zod';
 import Badge from '../components/common/Badge.jsx';
 import Modal from '../components/common/Modal.jsx';
+import ImpactPreview from '../components/issues/ImpactPreview.jsx';
 import EntityForm from '../components/setup/EntityForm.jsx';
 import EntityTable from '../components/setup/EntityTable.jsx';
 import { useEmployees, useLeaves, useResourceMutation } from '../api/masterHooks.js';
+import { useImpactPreview, usePlans } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
 
 const leaveSchema = z
@@ -28,13 +30,17 @@ const STATUS_BADGE = {
 };
 
 export default function Leaves() {
-  const { pushToast } = useRosterContext();
+  const { state, pushToast } = useRosterContext();
   const [statusFilter, setStatusFilter] = useState('');
   const [openCreate, setOpenCreate] = useState(false);
+  const [impactModal, setImpactModal] = useState(null); // { leave, data }
 
   const { data: employees = [] } = useEmployees();
   const { data: leaves = [] } = useLeaves(statusFilter ? { status: statusFilter } : {});
+  const { data: plans = [] } = usePlans(state.month);
+  const activePlan = plans.find((p) => p.id === state.selectedPlanId) || plans[0] || null;
   const leaveMut = useResourceMutation('leaves');
+  const impactMut = useImpactPreview(activePlan?.id);
 
   const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
 
@@ -71,6 +77,22 @@ export default function Leaves() {
       label: 'Decision',
       render: (r) => (
         <div className="flex items-center gap-2">
+          {r.status === 'PENDING' && activePlan && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const data = await impactMut.mutateAsync({ type: 'leave', leave_id: r.id });
+                  setImpactModal({ leave: r, data });
+                } catch (err) {
+                  pushToast(err.message, 'error');
+                }
+              }}
+              className="rounded border border-indigo-300 bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+            >
+              Preview Impact
+            </button>
+          )}
           {r.status === 'PENDING' && (
             <>
               <button
@@ -185,6 +207,37 @@ export default function Leaves() {
           onCancel={() => setOpenCreate(false)}
           submitting={leaveMut.isPending}
         />
+      </Modal>
+
+      <Modal
+        open={Boolean(impactModal)}
+        title={`What-if Impact Preview (${empMap[impactModal?.leave?.employee_id]?.name || ''})`}
+        onClose={() => setImpactModal(null)}
+        footer={
+          impactModal && (
+            <>
+              <button
+                type="button"
+                onClick={() => setImpactModal(null)}
+                className="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleStatusChange(impactModal.leave, 'APPROVED');
+                  setImpactModal(null);
+                }}
+                className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+              >
+                Approve Leave
+              </button>
+            </>
+          )
+        }
+      >
+        <ImpactPreview impact={impactModal?.data} />
       </Modal>
     </div>
   );

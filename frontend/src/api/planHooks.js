@@ -162,3 +162,99 @@ export function usePublishPlan(planId) {
     },
   });
 }
+
+export function useImpactPreview(planId) {
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/impact`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  });
+}
+
+export function useRecheckPlan(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch(`/plans/${planId}/recheck`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+    },
+  });
+}
+
+export function useRevisePlan(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch(`/plans/${planId}/revise`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plans'] });
+    },
+  });
+}
+
+export function useSuggestions(issueId, enabled = false) {
+  return useQuery({
+    queryKey: ['suggestions', issueId],
+    queryFn: () => apiFetch(`/issues/${issueId}/suggestions`),
+    enabled: Boolean(issueId) && enabled,
+  });
+}
+
+export function useApplySuggestion(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/suggestions/apply`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['coverage', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['leaves'] });
+    },
+  });
+}
+
+export function useRepairPreview(planId) {
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/repair`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  });
+}
+
+export function useApplyRepair(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch(`/plans/${planId}/repair/apply`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['coverage', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+    },
+  });
+}
+
+export function useAuditLogs(planId) {
+  const qs = planId ? `?plan_id=${planId}&limit=100` : '?limit=100';
+  return useQuery({
+    queryKey: ['audit', planId || 'all'],
+    queryFn: () => apiFetch(`/audit${qs}`),
+  });
+}

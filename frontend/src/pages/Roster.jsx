@@ -14,6 +14,8 @@ import {
   useJobStatus,
   usePlans,
   usePublishPlan,
+  useRecheckPlan,
+  useRevisePlan,
   useRoster,
 } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
@@ -45,6 +47,8 @@ export default function Roster() {
 
   const generateMut = useGeneratePlan();
   const publishMut = usePublishPlan(selectedPlan?.id);
+  const recheckMut = useRecheckPlan(selectedPlan?.id);
+  const reviseMut = useRevisePlan(selectedPlan?.id);
   const { data: jobData } = useJobStatus(activeJobId);
 
   const publishFailures = [];
@@ -139,6 +143,42 @@ export default function Roster() {
         </div>
 
         <div className="flex items-center gap-2">
+          {selectedPlan && (
+            <a
+              href={`/api/v1/plans/${selectedPlan.id}/export?format=csv`}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export CSV
+            </a>
+          )}
+          {selectedPlan && selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await recheckMut.mutateAsync();
+                pushToast(
+                  `Re-checked: ${res.issues_opened.length} opened, ${res.issues_closed.length} closed`,
+                  'info',
+                );
+              }}
+              className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+            >
+              Re-check
+            </button>
+          )}
+          {selectedPlan && selectedPlan.status === 'PUBLISHED' && (
+            <button
+              type="button"
+              onClick={async () => {
+                const draft = await reviseMut.mutateAsync();
+                dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
+                pushToast(`Created revised draft v${draft.version}`, 'success');
+              }}
+              className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Create Revised Draft
+            </button>
+          )}
           {activeJobId && (
             <span className="rounded-md bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 animate-pulse">
               Generating roster ({jobData?.status || 'QUEUED'})...
