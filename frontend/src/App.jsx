@@ -1,5 +1,9 @@
 import React from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
+import ToastContainer from './components/common/Toast.jsx';
+import Leaves from './pages/Leaves.jsx';
+import Setup from './pages/Setup.jsx';
+import { RosterProvider, useRosterContext } from './state/RosterContext.jsx';
 
 function PlaceholderPage({ title }) {
   return (
@@ -20,7 +24,9 @@ const navItems = [
   { to: '/audit', label: 'Audit' },
 ];
 
-export default function App() {
+function AppShell() {
+  const { state, dispatch } = useRosterContext();
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-slate-200 bg-white">
@@ -48,9 +54,19 @@ export default function App() {
               ))}
             </nav>
           </div>
-          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">
-            MANAGER
-          </span>
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+            <span>Role</span>
+            <select
+              aria-label="Active role"
+              value={state.role}
+              onChange={(e) => dispatch({ type: 'SET_ROLE', role: e.target.value })}
+              className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 border border-indigo-200"
+            >
+              <option value="MANAGER">MANAGER</option>
+              <option value="POD_LEAD">POD_LEAD</option>
+              <option value="AGENT">AGENT</option>
+            </select>
+          </label>
         </div>
       </header>
 
@@ -60,11 +76,20 @@ export default function App() {
           <Route path="/roster" element={<PlaceholderPage title="Roster" />} />
           <Route path="/coverage" element={<PlaceholderPage title="Coverage" />} />
           <Route path="/issues" element={<PlaceholderPage title="Issues" />} />
-          <Route path="/leaves" element={<PlaceholderPage title="Leaves" />} />
-          <Route path="/setup" element={<PlaceholderPage title="Setup" />} />
+          <Route path="/leaves" element={<Leaves />} />
+          <Route path="/setup" element={<Setup />} />
           <Route path="/audit" element={<PlaceholderPage title="Audit" />} />
         </Routes>
       </main>
+      <ToastContainer />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <RosterProvider>
+      <AppShell />
+    </RosterProvider>
   );
 }

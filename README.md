@@ -107,4 +107,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 2: Pure `CalendarEngine` and immutable `Snapshot` repository (`is_operating`, `required`, `employee_can_work`, day classification, partial-week `round(weekly_offs * counted_days / 7)`)
 - [x] Phase 3: Pure `ValidationEngine` with all 18 issue codes, delta validation by scope, fingerprint matching, and acceptance-reopening on `details_hash` changes
 - [x] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, `/plans`, `/jobs/{id}`, `/plans/{id}/roster` (5 views), and `/plans/{id}/coverage`
-- [ ] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query)
+- [x] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query, assignment delete pre-check)
+- [ ] Phase 6: Roster page (5 views in one grid, coverage strip, issue markers, Generate + job polling), Coverage heatmap, and Dashboard

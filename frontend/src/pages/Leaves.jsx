@@ -1,0 +1,191 @@
+import React, { useState } from 'react';
+import { z } from 'zod';
+import Badge from '../components/common/Badge.jsx';
+import Modal from '../components/common/Modal.jsx';
+import EntityForm from '../components/setup/EntityForm.jsx';
+import EntityTable from '../components/setup/EntityTable.jsx';
+import { useEmployees, useLeaves, useResourceMutation } from '../api/masterHooks.js';
+import { useRosterContext } from '../state/RosterContext.jsx';
+
+const leaveSchema = z
+  .object({
+    employee_id: z.coerce.number().int().positive('Select employee'),
+    start_date: z.string().min(10, 'Start date required'),
+    end_date: z.string().min(10, 'End date required'),
+    type: z.enum(['PLANNED_LEAVE', 'SICK', 'COMP_OFF', 'UNPAID']),
+    reason: z.string().optional(),
+  })
+  .refine((d) => d.end_date >= d.start_date, {
+    message: 'End date must be on or after start date',
+    path: ['end_date'],
+  });
+
+const STATUS_BADGE = {
+  APPROVED: 'green',
+  PENDING: 'amber',
+  REJECTED: 'red',
+  CANCELLED: 'gray',
+};
+
+export default function Leaves() {
+  const { pushToast } = useRosterContext();
+  const [statusFilter, setStatusFilter] = useState('');
+  const [openCreate, setOpenCreate] = useState(false);
+
+  const { data: employees = [] } = useEmployees();
+  const { data: leaves = [] } = useLeaves(statusFilter ? { status: statusFilter } : {});
+  const leaveMut = useResourceMutation('leaves');
+
+  const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+
+  const handleStatusChange = async (leave, nextStatus) => {
+    try {
+      await leaveMut.mutateAsync({
+        method: 'PATCH',
+        id: leave.id,
+        body: { status: nextStatus },
+      });
+      pushToast(`Leave #${leave.id} marked ${nextStatus}`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const columns = [
+    {
+      key: 'employee_id',
+      label: 'Employee',
+      render: (r) => empMap[r.employee_id]?.name || r.employee_id,
+    },
+    { key: 'start_date', label: 'Start' },
+    { key: 'end_date', label: 'End' },
+    { key: 'type', label: 'Type' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <Badge color={STATUS_BADGE[r.status] || 'gray'}>{r.status}</Badge>,
+    },
+    { key: 'reason', label: 'Reason' },
+    {
+      key: 'decision',
+      label: 'Decision',
+      render: (r) => (
+        <div className="flex items-center gap-2">
+          {r.status === 'PENDING' && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleStatusChange(r, 'APPROVED')}
+                className="rounded bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStatusChange(r, 'REJECTED')}
+                className="rounded bg-rose-600 px-2 py-1 text-xs font-medium text-white hover:bg-rose-700"
+              >
+                Reject
+              </button>
+            </>
+          )}
+          {(r.status === 'PENDING' || r.status === 'APPROVED') && (
+            <button
+              type="button"
+              onClick={() => handleStatusChange(r, 'CANCELLED')}
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Leaves & Comp-Offs</h1>
+          <p className="text-sm text-slate-500">
+            Request leaves and manage approvals. Only APPROVED leaves block roster days by default.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <select
+            aria-label="Filter leave status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="">All statuses</option>
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setOpenCreate(true)}
+            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+          >
+            Request Leave
+          </button>
+        </div>
+      </div>
+
+      <EntityTable columns={columns} rows={leaves} emptyText="No leave requests match this filter." />
+
+      <Modal open={openCreate} title="Request Leave" onClose={() => setOpenCreate(false)}>
+        <EntityForm
+          schema={leaveSchema}
+          defaultValues={{
+            employee_id: employees[0]?.id || '',
+            start_date: '2026-03-16',
+            end_date: '2026-03-16',
+            type: 'PLANNED_LEAVE',
+            reason: '',
+          }}
+          fields={[
+            {
+              name: 'employee_id',
+              label: 'Employee',
+              type: 'select',
+              options: employees.map((e) => ({ value: e.id, label: `${e.code} — ${e.name}` })),
+            },
+            { name: 'start_date', label: 'Start Date', type: 'date' },
+            { name: 'end_date', label: 'End Date', type: 'date' },
+            {
+              name: 'type',
+              label: 'Leave Type',
+              type: 'select',
+              options: [
+                { value: 'PLANNED_LEAVE', label: 'PLANNED_LEAVE' },
+                { value: 'SICK', label: 'SICK' },
+                { value: 'COMP_OFF', label: 'COMP_OFF' },
+                { value: 'UNPAID', label: 'UNPAID' },
+              ],
+            },
+            { name: 'reason', label: 'Reason', type: 'text' },
+          ]}
+          onSubmit={async (vals) => {
+            try {
+              await leaveMut.mutateAsync({
+                method: 'POST',
+                body: { ...vals, status: 'PENDING' },
+              });
+              pushToast('Leave request created (PENDING)', 'success');
+              setOpenCreate(false);
+            } catch (e) {
+              pushToast(e.message, 'error');
+            }
+          }}
+          onCancel={() => setOpenCreate(false)}
+          submitting={leaveMut.isPending}
+        />
+      </Modal>
+    </div>
+  );
+}
