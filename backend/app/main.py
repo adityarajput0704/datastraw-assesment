@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
+from app.errors import AppError
 
 
 class JsonFormatter(logging.Formatter):
@@ -38,23 +39,6 @@ def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     root.handlers = [handler]
-
-
-class AppError(Exception):
-    """Domain or application error rendered in the standard API error envelope."""
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        status_code: int = status.HTTP_400_BAD_REQUEST,
-        details: Any = None,
-    ) -> None:
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-        self.details = details or {}
-        super().__init__(message)
 
 
 @asynccontextmanager
@@ -133,6 +117,30 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    from app.routers import (
+        assignments,
+        brands,
+        calendars,
+        employees,
+        leaves,
+        pods,
+        processes,
+        settings as settings_router,
+    )
+
+    api_prefix = "/api/v1"
+    for r in (
+        pods.router,
+        employees.router,
+        brands.router,
+        processes.router,
+        calendars.router,
+        assignments.router,
+        leaves.router,
+        settings_router.router,
+    ):
+        app.include_router(r, prefix=api_prefix)
 
     # Mount static frontend assets when present (Docker production build)
     static_path = Path(settings.static_dir)

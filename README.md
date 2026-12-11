@@ -102,4 +102,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 
 ## Project Build Status
 - [x] Phase 0: Scaffold (FastAPI, React/Vite JS, Dockerfile, `.env.example`, `docs/`, `README.md`)
-- [ ] Phase 1: Data layer, CRUD routers, Alembic migration, and idempotent seed script
+- [x] Phase 1: Data layer, CRUD routers, Alembic migration, and idempotent seed script (`4 pods`, `36 employees`, `30 brands`, `62 processes`, `14 holidays`, `7 leaves`)
+- [ ] Phase 2: Calendar Engine and read-only Snapshot

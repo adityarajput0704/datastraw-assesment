@@ -1,0 +1,459 @@
+from datetime import date, time
+import logging
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db import Base, engine, session_scope
+from app.models.calendar import (
+    CalendarProfile,
+    CoverageRule,
+    PublicHoliday,
+    Setting,
+)
+from app.models.enums import (
+    AssignmentType,
+    EmployeeRole,
+    LeaveStatus,
+    LeaveType,
+    ProcessPriority,
+)
+from app.models.organization import Brand, Employee, Pod, Process, ProcessType
+from app.models.staffing import Assignment, CompOffLedger, Leave
+from app.services.audit import DEFAULT_SETTINGS
+
+logger = logging.getLogger(__name__)
+
+
+def seed_database(db: Session) -> dict[str, int]:
+    """Idempotently populate the database with Section 12 sample data."""
+    if db.execute(select(func.count(Pod.id))).scalar_one() > 0:
+        return {"skipped": 1}
+
+    # 1. Settings
+    for key, value in DEFAULT_SETTINGS.items():
+        if not db.get(Setting, key):
+            db.add(Setting(key=key, value=value))
+
+    # 2. Process types
+    pt_defs = [
+        ("CS", "Customer Support"),
+        ("ACC", "Abandoned Cart Conversions"),
+        ("RET", "Retention"),
+        ("NDR", "Non-Delivery Reports"),
+        ("OTHER", "Other Operations"),
+    ]
+    process_types: dict[str, ProcessType] = {}
+    for code, name in pt_defs:
+        pt = ProcessType(code=code, name=name)
+        db.add(pt)
+        db.flush()
+        process_types[code] = pt
+
+    # 3. Calendar profiles
+    cp_365 = CalendarProfile(
+        name="ALWAYS_365",
+        operating_weekdays=[0, 1, 2, 3, 4, 5, 6],
+        observe_public_holidays=False,
+    )
+    cp_daily_ex_hol = CalendarProfile(
+        name="DAILY_EXCEPT_HOLIDAYS",
+        operating_weekdays=[0, 1, 2, 3, 4, 5, 6],
+        observe_public_holidays=True,
+    )
+    cp_mon_sat = CalendarProfile(
+        name="MON_SAT_EXCEPT_HOLIDAYS",
+        operating_weekdays=[0, 1, 2, 3, 4, 5],
+        observe_public_holidays=True,
+    )
+    db.add_all([cp_365, cp_daily_ex_hol, cp_mon_sat])
+    db.flush()
+
+    # 4. Public holidays (~14, including weekday and Sunday in 2026-03)
+    holiday_defs = [
+        (date(2026, 1, 26), "Republic Day"),
+        (date(2026, 3, 4), "Holi"),  # Wednesday in demo month
+        (date(2026, 3, 15), "Spring Festival"),  # Sunday in demo month
+        (date(2026, 3, 26), "Ram Navami"),
+        (date(2026, 4, 3), "Good Friday"),
+        (date(2026, 4, 14), "Ambedkar Jayanti"),
+        (date(2026, 5, 1), "Labour Day"),
+        (date(2026, 8, 15), "Independence Day"),
+        (date(2026, 9, 14), "Ganesh Chaturthi"),
+        (date(2026, 10, 2), "Gandhi Jayanti"),
+        (date(2026, 10, 20), "Dussehra"),
+        (date(2026, 11, 8), "Diwali"),
+        (date(2026, 11, 24), "Guru Nanak Jayanti"),
+        (date(2026, 12, 25), "Christmas Day"),
+    ]
+    for h_date, h_name in holiday_defs:
+        db.add(PublicHoliday(date=h_date, name=h_name, region="IN"))
+
+    # 5. Pods (4)
+    pod_names = ["Alpha", "Bravo", "Charlie", "Delta"]
+    pods: dict[str, Pod] = {}
+    for pname in pod_names:
+        pod = Pod(name=pname)
+        db.add(pod)
+        db.flush()
+        pods[pname] = pod
+
+    # 6. Employees (36: 4 leads, 28 agents, 4 floaters; 9 per pod)
+    employee_specs = [
+        # Pod Alpha (9)
+        ("E001", "Neha", "Alpha", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E002", "Aarav", "Alpha", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [6], None, None),
+        ("E003", "Rohan", "Alpha", EmployeeRole.AGENT, ["CS", "RET"], [2], None, None),
+        ("E004", "Meera", "Alpha", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E005", "Kabir", "Alpha", EmployeeRole.AGENT, ["CS", "ACC"], [3], None, None),
+        ("E006", "Zoya", "Alpha", EmployeeRole.AGENT, ["OTHER"], [6], None, None),
+        ("E007", "Dev", "Alpha", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [1], None, None),
+        ("E008", "Sana", "Alpha", EmployeeRole.AGENT, ["CS", "ACC", "RET"], [0], None, None),
+        ("E009", "Isha", "Alpha", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [2], None, None),
+        # Pod Bravo (9)
+        ("E010", "Arjun", "Bravo", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E011", "Priya", "Bravo", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [4], None, None),
+        ("E012", "Kiran", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E013", "Ananya", "Bravo", EmployeeRole.AGENT, ["CS", "ACC"], [2], None, None),
+        ("E014", "Tara", "Bravo", EmployeeRole.AGENT, ["CS", "RET", "NDR"], [6], None, None),
+        ("E015", "Vivaan", "Bravo", EmployeeRole.AGENT, ["CS", "ACC"], [5], None, None),
+        ("E016", "Diya", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E017", "Om", "Bravo", EmployeeRole.AGENT, ["CS", "NDR"], [], date(2026, 3, 16), None),
+        ("E018", "Vikram", "Bravo", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [1], None, None),
+        # Pod Charlie (9)
+        ("E019", "Sneha", "Charlie", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E020", "Riya", "Charlie", EmployeeRole.AGENT, ["CS", "ACC"], [6], None, None),
+        ("E021", "Aditya", "Charlie", EmployeeRole.AGENT, ["CS", "NDR"], [], None, date(2026, 3, 18)),
+        ("E022", "Naina", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E023", "Karan", "Charlie", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [0], None, None),
+        ("E024", "Pooja", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E025", "Siddharth", "Charlie", EmployeeRole.AGENT, ["CS", "ACC"], [3], None, None),
+        ("E026", "Maya", "Charlie", EmployeeRole.AGENT, ["CS", "RET", "NDR"], [6], None, None),
+        ("E027", "Reyansh", "Charlie", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [4], None, None),
+        # Pod Delta (9)
+        ("E028", "Tanvi", "Delta", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E029", "Ishaan", "Delta", EmployeeRole.AGENT, ["CS", "ACC"], [6], None, None),
+        ("E030", "Kavya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E031", "Manav", "Delta", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [5], None, None),
+        ("E032", "Ira", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E033", "Nikhil", "Delta", EmployeeRole.AGENT, ["CS", "ACC"], [2], None, None),
+        ("E034", "Aanya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E035", "Varun", "Delta", EmployeeRole.AGENT, ["CS", "NDR"], [6], None, None),
+        ("E036", "Simran", "Delta", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [3], None, None),
+    ]
+
+    emp_by_code: dict[str, Employee] = {}
+    for code, name, pod_name, role, skills, pref_off, joined_on, left_on in employee_specs:
+        emp = Employee(
+            code=code,
+            name=name,
+            pod_id=pods[pod_name].id,
+            role=role,
+            skills=skills,
+            preferred_off_weekdays=pref_off,
+            max_backup_concurrency=1,
+            active=True,
+            joined_on=joined_on or date(2025, 1, 1),
+            left_on=left_on,
+        )
+        db.add(emp)
+        db.flush()
+        emp_by_code[code] = emp
+        if role == EmployeeRole.LEAD:
+            pods[pod_name].lead_employee_id = emp.id
+
+    # 7. Brands (30: 24 single-resource, 6 multi-resource) & Processes (~62)
+    def add_brand_and_procs(
+        name: str,
+        code: str,
+        pod_name: str,
+        proc_specs: list[tuple[str, CalendarProfile, ProcessPriority]],
+    ) -> tuple[Brand, dict[str, Process]]:
+        brand = Brand(name=name, code=code, pod_id=pods[pod_name].id, active=True)
+        db.add(brand)
+        db.flush()
+        procs: dict[str, Process] = {}
+        for pt_code, cal_prof, prio in proc_specs:
+            p = Process(
+                brand_id=brand.id,
+                process_type_id=process_types[pt_code].id,
+                name=f"{name} {pt_code}",
+                calendar_profile_id=cal_prof.id,
+                min_staff_default=1,
+                priority=prio,
+                active=True,
+            )
+            db.add(p)
+            db.flush()
+            procs[pt_code] = p
+        return brand, procs
+
+    def assign(
+        emp_code: str,
+        proc: Process,
+        atype: AssignmentType,
+        start: date = date(2025, 1, 1),
+        shift_start: time | None = None,
+        shift_end: time | None = None,
+    ):
+        db.add(
+            Assignment(
+                employee_id=emp_by_code[emp_code].id,
+                process_id=proc.id,
+                type=atype,
+                allocation_pct=100,
+                shift_start=shift_start,
+                shift_end=shift_end,
+                start_date=start,
+            )
+        )
+
+    all_brands: dict[str, tuple[Brand, dict[str, Process]]] = {}
+
+    # Pattern A: 6 Single-resource, all processes, ALWAYS_365 (13 processes)
+    b, ps = add_brand_and_procs(
+        "Glowbar",
+        "GLOW",
+        "Alpha",
+        [
+            ("CS", cp_365, ProcessPriority.HIGH),
+            ("ACC", cp_365, ProcessPriority.NORMAL),
+            ("NDR", cp_365, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["GLOW"] = (b, ps)
+    for p in ps.values():
+        assign("E002", p, AssignmentType.PRIMARY)  # Aarav sole owner
+        assign("E009", p, AssignmentType.BACKUP)  # Isha backup
+
+    single_365_specs = [
+        ("Veloce", "VELO", "Alpha", "E005", "E009", ProcessPriority.NORMAL),
+        ("Kinetix", "KINE", "Alpha", "E006", None, ProcessPriority.NORMAL),  # Unavoidable gap (OTHER, no backup)
+        ("NovaCare", "NOVA", "Bravo", "E011", "E018", ProcessPriority.HIGH),
+        ("PureLeaf", "PURE", "Bravo", "E013", "E018", ProcessPriority.NORMAL),
+        ("Skyline", "SKYL", "Charlie", "E021", None, ProcessPriority.NORMAL),  # Aditya leaves Mar 18 -> unstaffed after
+    ]
+    for bname, bcode, pname, owner_code, backup_code, prio in single_365_specs:
+        pts = [("OTHER", cp_365, prio), ("OTHER", cp_365, ProcessPriority.NORMAL)] if bcode == "KINE" else [
+            ("CS", cp_365, prio),
+            ("ACC", cp_365, ProcessPriority.NORMAL),
+        ]
+        if bcode == "KINE":
+            pts = [("OTHER", cp_365, prio)]
+            # Keep 62 total: give NovaCare 3 processes instead if needed, let's check count at end!
+        b, ps = add_brand_and_procs(bname, bcode, pname, pts)
+        all_brands[bcode] = (b, ps)
+        for p in ps.values():
+            assign(owner_code, p, AssignmentType.PRIMARY)
+            if backup_code:
+                assign(backup_code, p, AssignmentType.BACKUP)
+
+    # Pattern B: 10 Single-resource, Sundays & holidays off (MON_SAT_EXCEPT_HOLIDAYS) (20 processes)
+    mon_sat_specs = [
+        ("Urbanloop", "URBN", "Alpha", "E004", "E009", ["CS", "RET"]),
+        ("Mintly", "MINT", "Alpha", "E001", "E009", ["CS", "ACC"]),
+        ("LoomCraft", "LOOM", "Bravo", "E012", "E018", ["CS", "RET"]),
+        ("CedarHome", "CEDR", "Bravo", "E010", "E018", ["CS", "ACC"]),
+        ("BreezeCo", "BREZ", "Charlie", "E022", "E027", ["CS", "RET"]),
+        ("Oakwood", "OAKW", "Charlie", "E019", "E027", ["CS", "ACC"]),
+        ("Sunridge", "SUNR", "Delta", "E030", "E036", ["CS", "RET"]),
+        ("AmberBox", "AMBR", "Delta", "E028", "E036", ["CS", "ACC"]),
+        ("VelvetCo", "VELV", "Delta", "E032", "E036", ["CS", "RET"]),
+        ("CloudNine", "CLD9", "Delta", "E034", "E036", ["CS", "RET"]),
+    ]
+    for bname, bcode, pname, owner_code, backup_code, pt_list in mon_sat_specs:
+        b, ps = add_brand_and_procs(
+            bname,
+            bcode,
+            pname,
+            [(pt, cp_mon_sat, ProcessPriority.NORMAL) for pt in pt_list],
+        )
+        all_brands[bcode] = (b, ps)
+        for p in ps.values():
+            assign(owner_code, p, AssignmentType.PRIMARY)
+            assign(backup_code, p, AssignmentType.BACKUP)
+
+    # Pattern C: 8 Single-resource, DAILY_EXCEPT_HOLIDAYS (16 processes)
+    # Note: E001/E010/E019/E028/E015/E025/E033/E035 cover multiple brands cleanly
+    daily_ex_specs = [
+        ("Zenith", "ZENI", "Alpha", "E003", "E009", ["CS", "RET"]),
+        ("PulseFit", "PULS", "Alpha", "E001", "E009", ["CS", "NDR"]),
+        ("AuraSkin", "AURA", "Bravo", "E015", "E018", ["CS", "ACC"]),
+        ("FrostBite", "FRST", "Bravo", "E016", "E018", ["CS", "RET"]),
+        ("TerraWear", "TERA", "Charlie", "E024", "E027", ["CS", "RET"]),
+        ("BloomCo", "BLOM", "Charlie", "E025", "E027", ["CS", "ACC"]),
+        ("DriftGoods", "DRFT", "Delta", "E033", "E036", ["CS", "ACC"]),
+        ("PixelMart", "PIXL", "Delta", "E035", "E036", ["CS", "NDR"]),
+    ]
+    for bname, bcode, pname, owner_code, backup_code, pt_list in daily_ex_specs:
+        b, ps = add_brand_and_procs(
+            bname,
+            bcode,
+            pname,
+            [(pt, cp_daily_ex_hol, ProcessPriority.NORMAL) for pt in pt_list],
+        )
+        all_brands[bcode] = (b, ps)
+        for p in ps.values():
+            assign(owner_code, p, AssignmentType.PRIMARY)
+            assign(backup_code, p, AssignmentType.BACKUP)
+
+    # Pattern D: 3 Two-employee split-process brands (2 with mixed calendars!) -> 7 processes
+    # Brand 25: NorthStar (Mixed: CS=365, ACC=Mon-Sat)
+    b, ps = add_brand_and_procs(
+        "NorthStar",
+        "NRTH",
+        "Alpha",
+        [("CS", cp_365, ProcessPriority.HIGH), ("ACC", cp_mon_sat, ProcessPriority.NORMAL)],
+    )
+    all_brands["NRTH"] = (b, ps)
+    assign("E007", ps["CS"], AssignmentType.PRIMARY)
+    assign("E008", ps["ACC"], AssignmentType.PRIMARY)
+    assign("E009", ps["CS"], AssignmentType.BACKUP)
+
+    # Brand 26: Crestline (Mixed: CS=365, ACC=Mon-Sat, NDR=Mon-Sat)
+    b, ps = add_brand_and_procs(
+        "Crestline",
+        "CRST",
+        "Bravo",
+        [
+            ("CS", cp_365, ProcessPriority.HIGH),
+            ("ACC", cp_mon_sat, ProcessPriority.NORMAL),
+            ("NDR", cp_mon_sat, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["CRST"] = (b, ps)
+    assign("E014", ps["CS"], AssignmentType.PRIMARY)
+    assign("E017", ps["ACC"], AssignmentType.PRIMARY, start=date(2026, 3, 16))  # mid-month joiner Om
+    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 3, 16))
+    assign("E018", ps["CS"], AssignmentType.BACKUP)
+
+    # Brand 27: MapleRun (CS + ACC, daily ex hol)
+    b, ps = add_brand_and_procs(
+        "MapleRun",
+        "MAPL",
+        "Charlie",
+        [
+            ("CS", cp_daily_ex_hol, ProcessPriority.NORMAL),
+            ("ACC", cp_daily_ex_hol, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["MAPL"] = (b, ps)
+    assign("E020", ps["CS"], AssignmentType.PRIMARY)
+    assign("E023", ps["ACC"], AssignmentType.PRIMARY)
+    assign("E027", ps["CS"], AssignmentType.BACKUP)
+    assign("E027", ps["ACC"], AssignmentType.BACKUP)
+
+    # Pattern E: 1 Three-employee split-process brand -> 3 processes
+    # Brand 28: AtlasGoods (CS, ACC, NDR each with dedicated owner)
+    b, ps = add_brand_and_procs(
+        "AtlasGoods",
+        "ATLS",
+        "Delta",
+        [
+            ("CS", cp_365, ProcessPriority.HIGH),
+            ("ACC", cp_daily_ex_hol, ProcessPriority.NORMAL),
+            ("NDR", cp_mon_sat, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["ATLS"] = (b, ps)
+    assign("E029", ps["CS"], AssignmentType.PRIMARY)
+    assign("E031", ps["ACC"], AssignmentType.PRIMARY)
+    assign("E035", ps["NDR"], AssignmentType.PRIMARY)
+    assign("E036", ps["CS"], AssignmentType.BACKUP)
+
+    # Pattern F: 2 Multiple-employees-on-one-shared-process brands -> 4 processes (total = 62)
+    # Brand 29: ApexGear (CS shared by Rohan & Sana with Monday min 2 & Friday min 2; ACC)
+    b, ps = add_brand_and_procs(
+        "ApexGear",
+        "APEX",
+        "Alpha",
+        [
+            ("CS", cp_365, ProcessPriority.HIGH),
+            ("ACC", cp_mon_sat, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["APEX"] = (b, ps)
+    assign("E003", ps["CS"], AssignmentType.PRIMARY)  # Rohan
+    assign("E008", ps["CS"], AssignmentType.PRIMARY)  # Sana (prefers Monday [0] off -> conflicts with Mon min 2!)
+    assign("E008", ps["ACC"], AssignmentType.PRIMARY)
+    db.add(CoverageRule(process_id=ps["CS"].id, weekday=0, min_staff=2, note="Monday peak"))
+    db.add(CoverageRule(process_id=ps["CS"].id, weekday=4, min_staff=2, note="Friday peak"))
+
+    # Brand 30: PeakShop (CS shared by Kavya & Nikhil with Monday min 2; RET)
+    b, ps = add_brand_and_procs(
+        "PeakShop",
+        "PEAK",
+        "Delta",
+        [
+            ("CS", cp_daily_ex_hol, ProcessPriority.NORMAL),
+            ("RET", cp_mon_sat, ProcessPriority.NORMAL),
+        ],
+    )
+    all_brands["PEAK"] = (b, ps)
+    assign("E030", ps["CS"], AssignmentType.PRIMARY)
+    assign("E033", ps["CS"], AssignmentType.PRIMARY)
+    assign("E032", ps["RET"], AssignmentType.PRIMARY)
+    db.add(CoverageRule(process_id=ps["CS"].id, weekday=0, min_staff=2, note="Monday min 2"))
+
+    # 8. Comp-off ledger balance for one employee so COMP_OFF leave is backed by balance
+    db.add(
+        CompOffLedger(
+            employee_id=emp_by_code["E014"].id,
+            date=date(2026, 2, 22),
+            delta=1,
+            source="HOLIDAY_WORK",
+            note="Carry-over holiday work credit",
+        )
+    )
+
+    # 9. Leaves for 2026-03 demonstrating Section 12.3 conditions:
+    leave_defs = [
+        # Sole 365 resource Kabir (Veloce) planned leave -> gap filled by floater Isha
+        ("E005", date(2026, 3, 10), date(2026, 3, 11), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Family trip"),
+        # Sole 365 resource Aarav (Glowbar) PENDING leave -> what-if preview & demo approval
+        ("E002", date(2026, 3, 13), date(2026, 3, 15), LeaveType.PLANNED_LEAVE, LeaveStatus.PENDING, "Wedding travel"),
+        # Unavoidable gap: Zoya (Kinetix, OTHER, no backup) approved leave
+        ("E006", date(2026, 3, 18), date(2026, 3, 18), LeaveType.SICK, LeaveStatus.APPROVED, "Medical appointment"),
+        # Two brands needing same backup Vikram on 2026-03-24 (NovaCare HIGH vs PureLeaf NORMAL)
+        ("E011", date(2026, 3, 24), date(2026, 3, 24), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
+        ("E013", date(2026, 3, 24), date(2026, 3, 24), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
+        # Approved COMP_OFF leave for Tara (backed by comp_off_ledger +1)
+        ("E014", date(2026, 3, 20), date(2026, 3, 20), LeaveType.COMP_OFF, LeaveStatus.APPROVED, "Comp-off for holiday work"),
+        # Regular planned leave on multi-resource/Mon-Sat brand
+        ("E024", date(2026, 3, 27), date(2026, 3, 28), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Weekend break"),
+    ]
+    for ecode, s_d, e_d, ltype, lstatus, reason in leave_defs:
+        db.add(
+            Leave(
+                employee_id=emp_by_code[ecode].id,
+                start_date=s_d,
+                end_date=e_d,
+                type=ltype,
+                status=lstatus,
+                reason=reason,
+            )
+        )
+
+    db.commit()
+
+    return {
+        "pods": len(pods),
+        "employees": len(emp_by_code),
+        "brands": len(all_brands),
+        "processes": db.execute(select(func.count(Process.id))).scalar_one(),
+        "holidays": len(holiday_defs),
+        "leaves": len(leave_defs),
+    }
+
+
+def seed_if_empty() -> dict[str, int] | None:
+    Base.metadata.create_all(bind=engine)
+    with session_scope() as db:
+        return seed_database(db)
+
+
+if __name__ == "__main__":
+    Base.metadata.create_all(bind=engine)
+    with session_scope() as db:
+        summary = seed_database(db)
+        print("Seed summary:", summary)

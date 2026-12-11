@@ -1,0 +1,248 @@
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.errors import AppError
+from app.models.calendar import (
+    CalendarOverride,
+    CalendarProfile,
+    CoverageRule,
+    PublicHoliday,
+)
+from app.models.organization import Process
+from app.schemas.master import (
+    CalendarOverrideCreate,
+    CalendarOverrideOut,
+    CalendarProfileCreate,
+    CalendarProfileOut,
+    CalendarProfileUpdate,
+    CoverageRuleCreate,
+    CoverageRuleOut,
+    CoverageRuleUpdate,
+    HolidayCreate,
+    HolidayOut,
+)
+from app.services.audit import get_actor_role, write_audit
+
+router = APIRouter(tags=["calendars"])
+
+
+@router.get("/calendar-profiles", response_model=list[CalendarProfileOut])
+def list_calendar_profiles(db: Session = Depends(get_db)):
+    return db.execute(select(CalendarProfile).order_by(CalendarProfile.id)).scalars().all()
+
+
+@router.post(
+    "/calendar-profiles",
+    response_model=CalendarProfileOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_calendar_profile(
+    body: CalendarProfileCreate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    existing = db.execute(
+        select(CalendarProfile).where(CalendarProfile.name == body.name)
+    ).scalar_one_or_none()
+    if existing:
+        raise AppError("DUPLICATE_CALENDAR_PROFILE", f"Profile '{body.name}' exists", 409)
+    cp = CalendarProfile(**body.model_dump())
+    db.add(cp)
+    db.flush()
+    write_audit(db, actor, "calendar_profile.create", {"id": cp.id, "name": cp.name})
+    db.commit()
+    db.refresh(cp)
+    return cp
+
+
+@router.patch("/calendar-profiles/{profile_id}", response_model=CalendarProfileOut)
+def update_calendar_profile(
+    profile_id: int,
+    body: CalendarProfileUpdate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    cp = db.get(CalendarProfile, profile_id)
+    if not cp:
+        raise AppError("CALENDAR_PROFILE_NOT_FOUND", f"CalendarProfile {profile_id} not found", 404)
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(cp, k, v)
+    write_audit(
+        db, actor, "calendar_profile.update", {"id": cp.id, **body.model_dump(exclude_unset=True)}
+    )
+    db.commit()
+    db.refresh(cp)
+    return cp
+
+
+@router.get("/calendar-overrides", response_model=list[CalendarOverrideOut])
+def list_calendar_overrides(
+    process_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    stmt = select(CalendarOverride).order_by(CalendarOverride.date)
+    if process_id is not None:
+        stmt = stmt.where(CalendarOverride.process_id == process_id)
+    return db.execute(stmt).scalars().all()
+
+
+@router.post(
+    "/calendar-overrides",
+    response_model=CalendarOverrideOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_calendar_override(
+    body: CalendarOverrideCreate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    if not db.get(Process, body.process_id):
+        raise AppError("PROCESS_NOT_FOUND", f"Process {body.process_id} not found", 404)
+    existing = db.execute(
+        select(CalendarOverride).where(
+            CalendarOverride.process_id == body.process_id,
+            CalendarOverride.date == body.date,
+        )
+    ).scalar_one_or_none()
+    if existing:
+        existing.is_operating = body.is_operating
+        existing.reason = body.reason
+        ov = existing
+    else:
+        ov = CalendarOverride(**body.model_dump())
+        db.add(ov)
+        db.flush()
+    write_audit(
+        db,
+        actor,
+        "calendar_override.upsert",
+        {"id": ov.id, "process_id": ov.process_id, "date": ov.date.isoformat()},
+    )
+    db.commit()
+    db.refresh(ov)
+    return ov
+
+
+@router.delete("/calendar-overrides/{override_id}")
+def delete_calendar_override(
+    override_id: int,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    ov = db.get(CalendarOverride, override_id)
+    if not ov:
+        raise AppError("CALENDAR_OVERRIDE_NOT_FOUND", f"Override {override_id} not found", 404)
+    db.delete(ov)
+    write_audit(db, actor, "calendar_override.delete", {"id": override_id})
+    db.commit()
+    return {"deleted": True, "id": override_id}
+
+
+@router.get("/coverage-rules", response_model=list[CoverageRuleOut])
+def list_coverage_rules(
+    process_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    stmt = select(CoverageRule).order_by(CoverageRule.id)
+    if process_id is not None:
+        stmt = stmt.where(CoverageRule.process_id == process_id)
+    return db.execute(stmt).scalars().all()
+
+
+@router.post("/coverage-rules", response_model=CoverageRuleOut, status_code=status.HTTP_201_CREATED)
+def create_coverage_rule(
+    body: CoverageRuleCreate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    if not db.get(Process, body.process_id):
+        raise AppError("PROCESS_NOT_FOUND", f"Process {body.process_id} not found", 404)
+    rule = CoverageRule(**body.model_dump())
+    db.add(rule)
+    db.flush()
+    write_audit(
+        db,
+        actor,
+        "coverage_rule.create",
+        {"id": rule.id, "process_id": rule.process_id, "min_staff": rule.min_staff},
+    )
+    db.commit()
+    db.refresh(rule)
+    return rule
+
+
+@router.patch("/coverage-rules/{rule_id}", response_model=CoverageRuleOut)
+def update_coverage_rule(
+    rule_id: int,
+    body: CoverageRuleUpdate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    rule = db.get(CoverageRule, rule_id)
+    if not rule:
+        raise AppError("COVERAGE_RULE_NOT_FOUND", f"CoverageRule {rule_id} not found", 404)
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(rule, k, v)
+    write_audit(
+        db, actor, "coverage_rule.update", {"id": rule.id, **body.model_dump(exclude_unset=True)}
+    )
+    db.commit()
+    db.refresh(rule)
+    return rule
+
+
+@router.delete("/coverage-rules/{rule_id}")
+def delete_coverage_rule(
+    rule_id: int,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    rule = db.get(CoverageRule, rule_id)
+    if not rule:
+        raise AppError("COVERAGE_RULE_NOT_FOUND", f"CoverageRule {rule_id} not found", 404)
+    db.delete(rule)
+    write_audit(db, actor, "coverage_rule.delete", {"id": rule_id})
+    db.commit()
+    return {"deleted": True, "id": rule_id}
+
+
+@router.get("/holidays", response_model=list[HolidayOut])
+def list_holidays(db: Session = Depends(get_db)):
+    return db.execute(select(PublicHoliday).order_by(PublicHoliday.date)).scalars().all()
+
+
+@router.post("/holidays", response_model=HolidayOut, status_code=status.HTTP_201_CREATED)
+def create_holiday(
+    body: HolidayCreate,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    hol = PublicHoliday(**body.model_dump())
+    db.add(hol)
+    db.flush()
+    write_audit(
+        db,
+        actor,
+        "holiday.create",
+        {"id": hol.id, "date": hol.date.isoformat(), "name": hol.name},
+    )
+    db.commit()
+    db.refresh(hol)
+    return hol
+
+
+@router.delete("/holidays/{holiday_id}")
+def delete_holiday(
+    holiday_id: int,
+    db: Session = Depends(get_db),
+    actor: str = Depends(get_actor_role),
+):
+    hol = db.get(PublicHoliday, holiday_id)
+    if not hol:
+        raise AppError("HOLIDAY_NOT_FOUND", f"Holiday {holiday_id} not found", 404)
+    db.delete(hol)
+    write_audit(db, actor, "holiday.delete", {"id": holiday_id})
+    db.commit()
+    return {"deleted": True, "id": holiday_id}
