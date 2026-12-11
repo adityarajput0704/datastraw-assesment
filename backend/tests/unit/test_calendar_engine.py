@@ -247,13 +247,13 @@ def test_partial_week_weekly_off_formula_r1():
 
 def test_build_snapshot_from_seeded_db(db_session):
     seed_database(db_session)
-    snap = build_snapshot(db_session, "2026-03")
-    assert snap.month == "2026-03"
+    snap = build_snapshot(db_session, "2026-12")
+    assert snap.month == "2026-12"
     assert len(snap.dates) == 31
     assert len(snap.employees) == 36
     assert len(snap.processes) == 62
-    assert dt.date(2026, 3, 4) in snap.public_holidays
-    assert dt.date(2026, 3, 15) in snap.public_holidays
+    assert dt.date(2026, 12, 9) in snap.public_holidays
+    assert dt.date(2026, 12, 20) in snap.public_holidays
     assert snap.has_prev_published_plan is False
     classifications = classify_all(snap)
     assert len(classifications) == 36 * 31

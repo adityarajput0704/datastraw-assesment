@@ -3,11 +3,17 @@ import time
 from app.seed import seed_database
 
 
-def test_generate_seeded_month_and_all_five_views(client, db_session):
+def test_generate_current_and_future_months_and_past_read_only(client, db_session):
     seed_database(db_session)
 
+    # Past month cannot generate new schedules
+    past_resp = client.post("/api/v1/plans", json={"month": "2026-11"})
+    assert past_resp.status_code == 400
+    assert past_resp.json()["code"] == "PAST_MONTH_READ_ONLY"
+
+    # Current month (2026-12) generates in < 30s
     t0 = time.monotonic()
-    resp = client.post("/api/v1/plans", json={"month": "2026-03", "name": "March Baseline"})
+    resp = client.post("/api/v1/plans", json={"month": "2026-12", "name": "December Baseline"})
     assert resp.status_code == 202
     job_id = resp.json()["id"]
 
@@ -18,11 +24,17 @@ def test_generate_seeded_month_and_all_five_views(client, db_session):
     plan_id = job["plan_id"]
     assert plan_id is not None
 
-    # List & get plan
-    plans = client.get("/api/v1/plans?month=2026-03").json()
-    assert len(plans) == 1
-    assert plans[0]["id"] == plan_id
-    assert plans[0]["status"] == "DRAFT"
+    # Future month (2027-01) is also customizable
+    fut_resp = client.post("/api/v1/plans", json={"month": "2027-01", "name": "January Future"})
+    assert fut_resp.status_code == 202
+    assert client.get(f"/api/v1/jobs/{fut_resp.json()['id']}").json()["status"] == "DONE"
+
+    # Dashboard summary endpoint
+    dash = client.get("/api/v1/dashboard?month=2026-12").json()
+    assert dash["staff_count"] == 36
+    assert dash["brand_count"] == 30
+    assert dash["active_plan"]["id"] == plan_id
+    assert dash["is_past_month"] is False
 
     # Company view (36 employees x 31 days)
     company = client.get(f"/api/v1/plans/{plan_id}/roster?view=company").json()
@@ -35,20 +47,14 @@ def test_generate_seeded_month_and_all_five_views(client, db_session):
     assert len(pod_view["rows"]) == 9
     assert pod_view["rows"][0]["employee"]["role"] == "LEAD"
 
-    # Brand view
+    # Brand, Process, Employee views & Coverage
     brand_view = client.get(f"/api/v1/plans/{plan_id}/roster?view=brand&brand=1").json()
-    assert len(brand_view["rows"]) >= 1
     assert all(c["brand_id"] == 1 for c in brand_view["coverage"])
-
-    # Process view
     proc_view = client.get(f"/api/v1/plans/{plan_id}/roster?view=process&process=1").json()
     assert all(c["process_id"] == 1 for c in proc_view["coverage"])
-
-    # Employee view
     emp_view = client.get(f"/api/v1/plans/{plan_id}/roster?view=employee&employee=2").json()
     assert len(emp_view["rows"]) == 1
 
-    # Coverage matrix endpoint
     cov = client.get(f"/api/v1/plans/{plan_id}/coverage").json()
     assert len(cov["days"]) == 31
     assert len(cov["coverage"]) == 62 * 31

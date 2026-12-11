@@ -37,6 +37,7 @@ from app.models.roster import (
 from app.repositories.snapshot_repo import build_snapshot, load_plan_entries_and_coverage
 from app.services.audit import write_audit
 from app.services.input_hash import compute_input_hash
+from app.services.month_guard import current_month, ensure_editable_month, is_past_month
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,8 @@ def enqueue_generation_job(
     options: dict[str, Any],
     actor: str,
 ) -> SolverJob:
-    """Create a QUEUED solver job for month, rejecting concurrent runs."""
+    """Create a QUEUED solver job for month, rejecting past months or concurrent runs."""
+    ensure_editable_month(month)
     running = db.execute(
         select(SolverJob).where(
             SolverJob.month == month,
@@ -471,6 +473,8 @@ def build_roster_view(
     return {
         "plan_id": plan.id,
         "month": plan.month,
+        "is_past_month": is_past_month(plan.month),
+        "current_month": current_month(),
         "version": plan.version,
         "revision": int((plan.solver_stats or {}).get("revision", 1)),
         "name": plan.name,
@@ -480,6 +484,86 @@ def build_roster_view(
         "days": days_payload,
         "rows": rows_payload,
         "coverage": coverage_rows,
+    }
+
+
+def build_dashboard_summary(db: Session, month: str) -> dict[str, Any]:
+    """Return high-level counts, coverage stats, and top actions for Dashboard."""
+    from app.models.enums import LeaveStatus
+    from app.models.organization import Brand, Employee, Pod, Process
+    from app.models.staffing import Leave
+
+    staff_count = int(
+        db.execute(select(func.count(Employee.id)).where(Employee.active.is_(True))).scalar_one()
+    )
+    pod_count = int(db.execute(select(func.count(Pod.id))).scalar_one())
+    brand_count = int(
+        db.execute(select(func.count(Brand.id)).where(Brand.active.is_(True))).scalar_one()
+    )
+    process_count = int(
+        db.execute(select(func.count(Process.id)).where(Process.active.is_(True))).scalar_one()
+    )
+    pending_leaves_count = int(
+        db.execute(
+            select(func.count(Leave.id)).where(Leave.status == LeaveStatus.PENDING)
+        ).scalar_one()
+    )
+
+    plans = db.execute(
+        select(RosterPlan)
+        .where(RosterPlan.month == month)
+        .order_by(RosterPlan.version.desc())
+    ).scalars().all()
+    published = next((p for p in plans if p.status == PlanStatus.PUBLISHED), None)
+    active_plan = published or (plans[0] if plans else None)
+
+    active_summary = serialize_plan_summary(db, active_plan) if active_plan else None
+    coverage_pct = None
+    required_shifts = 0
+    covered_shifts = 0
+    top_issues: list[dict[str, Any]] = []
+
+    if active_plan is not None:
+        cov_matrix = build_coverage_matrix(db, active_plan)["coverage"]
+        for row in cov_matrix:
+            if row["required"] > 0:
+                required_shifts += row["required"]
+                covered_shifts += min(row["supply"], row["required"])
+        if required_shifts > 0:
+            coverage_pct = round(100.0 * covered_shifts / required_shifts, 1)
+
+        issues = db.execute(
+            select(Issue)
+            .where(Issue.plan_id == active_plan.id, Issue.state == IssueState.OPEN)
+            .order_by(Issue.date, Issue.id)
+        ).scalars().all()
+        sev_rank = {"BLOCKER": 0, "WARNING": 1, "INFO": 2}
+        issues.sort(key=lambda i: (sev_rank.get(i.severity.value, 9), i.date or dt.date.max))
+        for iss in issues[:6]:
+            top_issues.append(
+                {
+                    "id": iss.id,
+                    "code": iss.code,
+                    "severity": iss.severity.value,
+                    "date": iss.date.isoformat() if iss.date else None,
+                    "message": iss.message,
+                }
+            )
+
+    return {
+        "month": month,
+        "current_month": current_month(),
+        "is_past_month": is_past_month(month),
+        "staff_count": staff_count,
+        "pod_count": pod_count,
+        "brand_count": brand_count,
+        "process_count": process_count,
+        "pending_leaves_count": pending_leaves_count,
+        "active_plan": active_summary,
+        "coverage_pct": coverage_pct,
+        "required_shifts": required_shifts,
+        "covered_shifts": covered_shifts,
+        "top_issues": top_issues,
     }
 
 

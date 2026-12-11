@@ -124,16 +124,16 @@ export default function Setup() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Setup & Rules</h1>
-          <p className="text-sm text-slate-500">
-            Configure pods, staff, brands, processes, calendars, coverage rules, holidays, and policy settings.
+          <h1 className="text-xl font-bold text-[#590907]">Team, Clients & Rules</h1>
+          <p className="text-sm text-[#2A1A19]/75">
+            Manage staff, pods, client brands, calendars, staffing minimums, holidays, and global rest settings without changing code.
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap gap-1 border-b border-[#A5A79B]/50 pb-2">
         {TABS.map((tab) => (
           <button
             key={tab}
@@ -141,8 +141,8 @@ export default function Setup() {
             onClick={() => setActiveTab(tab)}
             className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
               activeTab === tab
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                ? 'bg-[#590907] text-[#E8D2B5]'
+                : 'text-[#2A1A19]/75 hover:bg-[#E8D2B5]/50 hover:text-[#590907]'
             }`}
           >
             {tab}

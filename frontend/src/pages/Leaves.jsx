@@ -127,11 +127,11 @@ export default function Leaves() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Leaves & Comp-Offs</h1>
-          <p className="text-sm text-slate-500">
-            Request leaves and manage approvals. Only APPROVED leaves block roster days by default.
+          <h1 className="text-xl font-bold text-[#590907]">Time Off & Leaves</h1>
+          <p className="text-sm text-[#2A1A19]/75">
+            Preview how approving a leave affects client coverage before deciding. Only APPROVED leaves block shifts.
           </p>
         </div>
 
@@ -151,7 +151,7 @@ export default function Leaves() {
           <button
             type="button"
             onClick={() => setOpenCreate(true)}
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
           >
             Request Leave
           </button>

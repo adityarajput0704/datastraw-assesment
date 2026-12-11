@@ -1,11 +1,12 @@
 import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
 import PropTypes from 'prop-types';
 import { setClientRole } from '../api/client.js';
+import { getCurrentMonth } from '../utils/dateHelpers.js';
 
 const RosterContext = createContext(null);
 
 const initialState = {
-  month: '2026-03',
+  month: getCurrentMonth(),
   selectedPlanId: null,
   role: 'MANAGER',
   view: 'company',

@@ -123,7 +123,7 @@ describe('RosterGrid, CoverageStrip, and ViewTabs', () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Pod' }));
+    await userEvent.click(screen.getByRole('button', { name: 'One Team' }));
     expect(onViewChange).toHaveBeenCalledWith('pod');
   });
 });

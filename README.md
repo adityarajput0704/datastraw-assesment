@@ -55,6 +55,7 @@ docker run -p 8000:8000 -e SEED_ON_STARTUP=true smart-roster
 ## Assumptions
 
 - **Single company time zone (IST):** All dates are plain calendar dates (`YYYY-MM-DD`).
+- **Past vs. current/future months:** Months before the current calendar month (e.g., `2026-11`) are read-only historical archives for viewing previous published rosters; new schedules can be generated and customized from the current month (`2026-12`) onward.
 - **Whole-day rostering:** One `WORK` entry represents a full working day; `shift_start`/`shift_end` on assignments are used strictly to detect cross-brand overlaps (`OVERLAPPING_SHIFT`).
 - **Previous-month carry-in:** Consecutive-day streak checks at the start of a month look up the last `max_consecutive_days` days from the latest `PUBLISHED` roster of the previous month; if none exists, employees start rested and `CARRY_IN_MISSING` (`INFO`) is emitted.
 - **Role guard:** Version 1 uses a lightweight `X-Role` request header (`MANAGER`, `POD_LEAD`) for approval and publish actions instead of full authentication.

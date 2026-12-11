@@ -10,47 +10,44 @@ import Roster from './pages/Roster.jsx';
 import Setup from './pages/Setup.jsx';
 import { RosterProvider, useRosterContext } from './state/RosterContext.jsx';
 
-function PlaceholderPage({ title }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-500">Ready for implementation in upcoming phases.</p>
-    </div>
-  );
-}
-
 const navItems = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/roster', label: 'Roster' },
-  { to: '/coverage', label: 'Coverage' },
-  { to: '/issues', label: 'Issues' },
-  { to: '/leaves', label: 'Leaves' },
-  { to: '/setup', label: 'Setup' },
-  { to: '/audit', label: 'Audit' },
+  { to: '/', label: 'Home', hint: 'Overview & next steps' },
+  { to: '/roster', label: 'Schedule', hint: 'View & edit daily shifts' },
+  { to: '/issues', label: 'Fix Issues', hint: 'Resolve gaps & publish' },
+  { to: '/leaves', label: 'Leaves', hint: 'Approve time off' },
+  { to: '/coverage', label: 'Client Coverage', hint: 'Brand staffing heatmap' },
+  { to: '/setup', label: 'Team & Rules', hint: 'Staff, brands, calendars' },
+  { to: '/audit', label: 'History', hint: 'Change log' },
 ];
 
 function AppShell() {
   const { state, dispatch } = useRosterContext();
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-6">
-            <span className="text-base font-bold tracking-tight text-slate-900">
-              Smart Roster
-            </span>
-            <nav className="flex items-center gap-1">
+    <div className="min-h-screen flex flex-col bg-[#F8F5F0] text-[#2A1A19]">
+      <header className="bg-[#590907] text-[#E8D2B5] shadow-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex flex-col">
+              <span className="text-base font-bold tracking-tight text-white">
+                Smart Roster
+              </span>
+              <span className="text-[11px] text-[#E8D2B5]/80">
+                Monthly Shift Planner
+              </span>
+            </div>
+            <nav className="flex flex-wrap items-center gap-1">
               {navItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.to === '/'}
+                  title={item.hint}
                   className={({ isActive }) =>
                     `rounded-md px-3 py-1.5 text-sm font-medium transition ${
                       isActive
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        ? 'bg-[#E8D2B5] text-[#590907] font-semibold shadow-sm'
+                        : 'text-[#E8D2B5]/90 hover:bg-white/10 hover:text-white'
                     }`
                   }
                 >
@@ -59,17 +56,17 @@ function AppShell() {
               ))}
             </nav>
           </div>
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-            <span>Role</span>
+          <label className="flex items-center gap-2 text-xs font-medium text-[#E8D2B5]">
+            <span>Acting as</span>
             <select
               aria-label="Active role"
               value={state.role}
               onChange={(e) => dispatch({ type: 'SET_ROLE', role: e.target.value })}
-              className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 border border-indigo-200"
+              className="rounded-md bg-[#E8D2B5] px-2.5 py-1 text-xs font-bold text-[#590907] border border-[#A5A79B]"
             >
-              <option value="MANAGER">MANAGER</option>
-              <option value="POD_LEAD">POD_LEAD</option>
-              <option value="AGENT">AGENT</option>
+              <option value="MANAGER">Manager</option>
+              <option value="POD_LEAD">Pod Lead</option>
+              <option value="AGENT">Agent (View Only)</option>
             </select>
           </label>
         </div>

@@ -1,6 +1,6 @@
 # Demo Script (3–5 Minutes)
 
-Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **March 2026 (`2026-03`)** dataset.
+Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **December 2026 (`2026-12`)** dataset (with **November 2026 (`2026-11`)** seeded as a read-only published historical archive).
 
 ## 0:00 — Problem & Data Model
 - Open **Dashboard** (`/`) and explain the separation between **brand/process demand** (calendar profiles + coverage rules) and **employee daily schedule** (WORK / off entries).
@@ -11,8 +11,8 @@ Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **
 - Open **Coverage Rules**: show `ApexGear CS` Monday minimum `2` (or add a live coverage rule).
 
 ## 1:15 — Generate the Monthly Roster
-- Go to **Roster** (`/roster`), pick **2026-03**, click **Generate Roster** → **Start Generation**.
-- Watch 1-second job polling complete (~4s via OR-Tools CP-SAT) and open the draft roster.
+- Go to **Schedule** (`/roster`), confirm **2026-12** (`Current Month` — or click `▶` to customize future months like `2027-01`, or `◀` to view the read-only `2026-11` archive).
+- You already have a seeded December draft, or click **Generate New Draft** → **Build Schedule** to generate a fresh version via OR-Tools CP-SAT.
 - Switch to **Dashboard** (`/`) to show solver stats and BLOCKER / WARNING / INFO counts.
 
 ## 1:45 — Walk Through the Five Views
@@ -24,7 +24,7 @@ Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **
 - Return to **Roster**, click a `WORK` cell, flip to `WEEKLY_OFF`, click **Save & Lock** → see the instant delta-validation toast (`Closed ... opened ...`) and the `🔒` lock + red corner marker.
 
 ## 3:15 — Leave Flow, What-If Impact, Suggestions & Repair
-- Open **Leaves** (`/leaves`), find `Aarav`'s `PENDING` leave (`2026-03-13` to `2026-03-15`), click **Preview Impact** to see `Glowbar` CS/ACC/NDR gaps before saving, then click **Approve Leave**.
+- Open **Leaves** (`/leaves`), find `Aarav`'s `PENDING` leave (`2026-12-14` to `2026-12-16`), click **Preview Impact** to see `Glowbar` CS/ACC/NDR gaps before saving, then click **Approve Leave**.
 - Go to **Issues** → click **Re-check Stale Plan**, expand a `Glowbar` gap, click **Show Ranked Suggestions**, and **Apply** `Use backup Isha` (or click **Repair Locally** to review the bounded-region diff in `DiffViewer` before applying).
 
 ## 4:15 — Publish Gate & Revised Draft

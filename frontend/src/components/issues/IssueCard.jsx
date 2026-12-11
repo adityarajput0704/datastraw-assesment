@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import Badge from '../common/Badge.jsx';
+import { plainIssueTitle, plainSeverityLabel } from '../../utils/issueLabels.js';
 import { SEVERITY_STYLES } from '../../utils/statusColours.js';
 
 export default function IssueCard({
@@ -25,7 +26,7 @@ export default function IssueCard({
   };
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div className="rounded-xl border border-[#A5A79B]/60 bg-white shadow-sm overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <div className="space-y-1 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -34,47 +35,48 @@ export default function IssueCard({
                 SEVERITY_STYLES[rep.severity] || ''
               }`}
             >
-              {rep.severity}
+              {plainSeverityLabel(rep.severity)}
             </span>
-            <Badge color="gray">{rep.code}</Badge>
-            <Badge color="blue">{rep.level}</Badge>
+            <span className="text-sm font-bold text-[#590907]">
+              {plainIssueTitle(rep.code)}
+            </span>
             {group.items.length > 1 && (
-              <Badge color="purple">{group.items.length} occurrences</Badge>
+              <Badge color="purple">{group.items.length} days</Badge>
             )}
             {openItems.length === 0 && <Badge color="green">Resolved / Accepted</Badge>}
           </div>
-          <p className="text-sm font-medium text-slate-900">{group.title}</p>
-          <p className="text-xs text-slate-500">{rep.message}</p>
+          <p className="text-sm font-medium text-[#2A1A19]">{group.title}</p>
+          <p className="text-xs text-[#2A1A19]/75">{rep.message}</p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => onHighlight(group.items)}
-            className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-md border border-[#A5A79B] px-2.5 py-1 text-xs font-semibold text-[#2A1A19] hover:bg-[#E8D2B5]/40"
           >
-            Highlight in Roster
+            Show in Schedule
           </button>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-200"
+            className="rounded-md bg-[#E8D2B5] px-2.5 py-1 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]/80"
           >
-            {expanded ? 'Hide details' : `Details (${group.items.length})`}
+            {expanded ? 'Hide Fixes' : `See Fixes (${group.items.length})`}
           </button>
         </div>
       </div>
 
       {expanded && (
-        <div className="border-t border-slate-200 bg-slate-50 p-4 space-y-3">
+        <div className="border-t border-[#A5A79B]/40 bg-[#F8F5F0] p-4 space-y-3">
           {group.items.map((iss) => (
             <div
               key={iss.id}
-              className="rounded-md border border-slate-200 bg-white p-3 space-y-2 text-xs"
+              className="rounded-lg border border-[#A5A79B]/50 bg-white p-3 space-y-2 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-slate-800">
-                  {iss.date || 'Plan-wide'} — {iss.message}
+                <div className="font-semibold text-[#2A1A19]">
+                  {iss.date || 'Whole Month'} — {iss.message}
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge
@@ -95,7 +97,7 @@ export default function IssueCard({
                         setAckTarget(iss);
                         setAckReason('');
                       }}
-                      className="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                      className="rounded bg-[#E8D2B5] border border-[#590907]/40 px-2.5 py-1 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]/80"
                     >
                       Accept with Reason
                     </button>
@@ -104,7 +106,7 @@ export default function IssueCard({
                     <button
                       type="button"
                       onClick={() => onAcknowledge(iss, 'Reviewed')}
-                      className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="rounded border border-[#A5A79B] px-2.5 py-1 text-xs font-medium text-[#2A1A19] hover:bg-[#E8D2B5]/40"
                     >
                       Mark Seen
                     </button>
@@ -112,7 +114,7 @@ export default function IssueCard({
                 </div>
               </div>
               {iss.ack_reason && (
-                <div className="text-slate-600">
+                <div className="text-[#2A1A19]/75">
                   Accepted by <strong>{iss.ack_by}</strong>: &ldquo;{iss.ack_reason}&rdquo;
                 </div>
               )}
@@ -125,10 +127,10 @@ export default function IssueCard({
       {ackTarget && (
         <form
           onSubmit={handleConfirmAck}
-          className="border-t border-amber-200 bg-amber-50 p-4 space-y-2"
+          className="border-t border-[#590907]/30 bg-[#E8D2B5]/50 p-4 space-y-2"
         >
-          <div className="text-xs font-semibold text-amber-900">
-            Accept BLOCKER on {ackTarget.date || 'plan'} (written reason required):
+          <div className="text-xs font-semibold text-[#590907]">
+            Accept this issue on {ackTarget.date || 'this schedule'} (write a short reason):
           </div>
           <div className="flex gap-2">
             <input
@@ -137,18 +139,18 @@ export default function IssueCard({
               value={ackReason}
               onChange={(e) => setAckReason(e.target.value)}
               placeholder="Explain why this gap is accepted for publishing..."
-              className="flex-1 rounded border border-amber-300 bg-white px-3 py-1.5 text-sm"
+              className="flex-1 rounded border border-[#A5A79B] bg-white px-3 py-1.5 text-sm"
             />
             <button
               type="submit"
-              className="rounded bg-amber-700 px-3 py-1.5 text-xs font-medium text-white"
+              className="rounded bg-[#590907] px-3 py-1.5 text-xs font-semibold text-[#E8D2B5]"
             >
               Confirm Accept
             </button>
             <button
               type="button"
               onClick={() => setAckTarget(null)}
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="rounded border border-[#A5A79B] bg-white px-3 py-1.5 text-xs"
             >
               Cancel
             </button>

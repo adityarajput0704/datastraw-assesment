@@ -4,11 +4,11 @@ from app.seed import seed_database
 def test_leave_impact_stale_recheck_suggestions_repair_revise_export(client, db_session):
     seed_database(db_session)
 
-    # 1. Generate March 2026 draft
-    job_id = client.post("/api/v1/plans", json={"month": "2026-03"}).json()["id"]
+    # 1. Generate December 2026 draft
+    job_id = client.post("/api/v1/plans", json={"month": "2026-12"}).json()["id"]
     plan_id = client.get(f"/api/v1/jobs/{job_id}").json()["plan_id"]
 
-    # 2. Preview impact of Aarav's PENDING leave (id=2, 2026-03-13..2026-03-15 on Glowbar)
+    # 2. Preview impact of Aarav's PENDING leave (2026-12-14..2026-12-16 on Glowbar)
     leaves = client.get("/api/v1/leaves?status=PENDING").json()
     aarav_leave = next(lv for lv in leaves if lv["employee_id"] == 2)
 
@@ -60,7 +60,7 @@ def test_leave_impact_stale_recheck_suggestions_repair_revise_export(client, db_
     # 6. Repair preview + apply
     repair_prev = client.post(
         f"/api/v1/plans/{plan_id}/repair",
-        json={"employee_ids": [2], "dates": ["2026-03-13", "2026-03-14", "2026-03-15"]},
+        json={"employee_ids": [2], "dates": ["2026-12-14", "2026-12-15", "2026-12-16"]},
     )
     assert repair_prev.status_code == 200
     rp_body = repair_prev.json()
@@ -84,7 +84,7 @@ def test_leave_impact_stale_recheck_suggestions_repair_revise_export(client, db_
     assert (
         client.put(
             f"/api/v1/plans/{plan_id}/entries",
-            json={"edits": [{"employee_id": 2, "date": "2026-03-02", "status": "WEEKLY_OFF"}]},
+            json={"edits": [{"employee_id": 2, "date": "2026-12-02", "status": "WEEKLY_OFF"}]},
         ).status_code
         == 409
     )

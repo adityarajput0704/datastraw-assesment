@@ -7,8 +7,8 @@ from app.seed import seed_database
 def test_manual_edits_concurrency_acknowledge_and_publish_gate(client, db_session):
     seed_database(db_session)
 
-    # Generate March 2026 plan
-    job_id = client.post("/api/v1/plans", json={"month": "2026-03"}).json()["id"]
+    # Generate December 2026 plan
+    job_id = client.post("/api/v1/plans", json={"month": "2026-12"}).json()["id"]
     plan_id = client.get(f"/api/v1/jobs/{job_id}").json()["plan_id"]
     plan = client.get(f"/api/v1/plans/{plan_id}").json()
     rev = plan["revision"]
@@ -62,10 +62,10 @@ def test_manual_edits_concurrency_acknowledge_and_publish_gate(client, db_sessio
     )
     assert unlock.status_code == 200
 
-    # Structural rejection on LEAVE cell (Kabir E005 id=5 on 2026-03-10)
+    # Structural rejection on LEAVE cell (Kabir E005 id=5 on 2026-12-10)
     bad_leave_edit = client.put(
         f"/api/v1/plans/{plan_id}/entries",
-        json={"edits": [{"employee_id": 5, "date": "2026-03-10", "status": "WORK"}]},
+        json={"edits": [{"employee_id": 5, "date": "2026-12-10", "status": "WORK"}]},
     )
     assert bad_leave_edit.status_code == 400
     assert bad_leave_edit.json()["code"] == "FIXED_CELL_CANNOT_EDIT"

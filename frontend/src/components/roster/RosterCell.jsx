@@ -58,13 +58,13 @@ function RosterCell({ cell, employeeId, isHighlighted, onSelect }) {
         )}
         {hasBlocker && (
           <span
-            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-600"
+            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[#590907]"
             data-testid="issue-marker-blocker"
           />
         )}
         {hasWarning && (
           <span
-            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-amber-500"
+            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[#E8D2B5] border border-[#590907]"
             data-testid="issue-marker-warning"
           />
         )}

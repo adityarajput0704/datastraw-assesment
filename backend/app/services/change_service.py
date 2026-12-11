@@ -36,6 +36,7 @@ from app.models.staffing import Assignment, Leave
 from app.repositories.snapshot_repo import build_snapshot, load_plan_entries_and_coverage
 from app.services.audit import write_audit
 from app.services.issue_service import acknowledge_issue, apply_reconciliation_to_db
+from app.services.month_guard import ensure_editable_month
 from app.services.plan_service import serialize_plan_summary
 
 
@@ -197,8 +198,45 @@ def analyze_impact(db: Session, plan: RosterPlan, body: dict[str, Any]) -> dict[
 
 def recheck_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
     """Re-run full validation on current DB state and update input_hash (Section 8.6)."""
+    ensure_editable_month(plan.month)
+    from app.engines.calendar_engine import classify_all
+
     snapshot = build_snapshot(db, plan.month, plan_id=plan.id)
-    # Sync fixed cells for approved leaves/comp-offs if inputs changed
+    # For DRAFT plans, sync fixed facts (e.g. newly approved LEAVE/COMP_OFF or outside employment dates)
+    if plan.status == PlanStatus.DRAFT:
+        classifications = classify_all(snapshot)
+        for (emp_id, target_date), cls in classifications.items():
+            ent = db.get(RosterEntry, (plan.id, emp_id, target_date))
+            if cls.status is None:
+                if ent is not None:
+                    db.delete(ent)
+            elif cls.status in ("LEAVE", "COMP_OFF"):
+                if ent is not None:
+                    ent.status = EntryStatus(cls.status)
+                    ent.locked = False
+                    ent.call_in = False
+                    ent.source = EntrySource.AUTO
+                else:
+                    db.add(
+                        RosterEntry(
+                            plan_id=plan.id,
+                            employee_id=emp_id,
+                            date=target_date,
+                            status=EntryStatus(cls.status),
+                            locked=False,
+                            call_in=False,
+                            source=EntrySource.AUTO,
+                        )
+                    )
+                db.execute(
+                    delete(RosterCoverage).where(
+                        RosterCoverage.plan_id == plan.id,
+                        RosterCoverage.employee_id == emp_id,
+                        RosterCoverage.date == target_date,
+                    )
+                )
+        db.flush()
+
     entries, coverage = load_plan_entries_and_coverage(db, plan.id)
     plan.input_hash = snapshot.input_hash
     snapshot_fresh = build_snapshot(db, plan.month, plan_id=plan.id)
@@ -219,6 +257,7 @@ def recheck_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
 
 def revise_plan(db: Session, source_plan: RosterPlan, actor: str) -> dict[str, Any]:
     """Create a new DRAFT copy from a PUBLISHED or DRAFT plan (Section 9.5)."""
+    ensure_editable_month(source_plan.month)
     max_ver = db.execute(
         select(func.coalesce(func.max(RosterPlan.version), 0)).where(
             RosterPlan.month == source_plan.month
@@ -323,6 +362,7 @@ def apply_suggestion(
     reason: str | None,
     actor: str,
 ) -> dict[str, Any]:
+    ensure_editable_month(plan.month)
     if plan.status != PlanStatus.DRAFT:
         raise AppError("PLAN_NOT_DRAFT", "Only DRAFT plans can be modified", 409)
 
@@ -454,6 +494,7 @@ def run_repair_preview(
     employee_ids: list[int],
     dates: list[dt.date],
 ) -> dict[str, Any]:
+    ensure_editable_month(plan.month)
     if plan.status != PlanStatus.DRAFT:
         raise AppError("PLAN_NOT_DRAFT", "Repair only runs on DRAFT plans", 409)
 
@@ -534,6 +575,7 @@ def apply_repair(
     proposed_coverage: list[dict[str, Any]],
     actor: str,
 ) -> dict[str, Any]:
+    ensure_editable_month(plan.month)
     if plan.status != PlanStatus.DRAFT:
         raise AppError("PLAN_NOT_DRAFT", "Repair can only be applied to a DRAFT plan", 409)
 

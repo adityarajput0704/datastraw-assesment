@@ -14,18 +14,89 @@ from app.models.calendar import (
 from app.models.enums import (
     AssignmentType,
     EmployeeRole,
+    EntrySource,
+    EntryStatus,
+    IssueLevel,
+    IssueSeverity,
+    IssueState,
     LeaveStatus,
     LeaveType,
+    PlanStatus,
     ProcessPriority,
 )
 from app.models.organization import Brand, Employee, Pod, Process, ProcessType
+from app.models.roster import Issue, RosterCoverage, RosterEntry, RosterPlan
 from app.models.staffing import Assignment, CompOffLedger, Leave
 from app.services.audit import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
 
 
-def seed_database(db: Session) -> dict[str, int]:
+def _seed_plan_for_month(db: Session, month: str, name: str, status: PlanStatus) -> RosterPlan:
+    from app.engines.solver import solve_roster
+    from app.engines.validator import validate
+    from app.repositories.snapshot_repo import build_snapshot
+
+    snap = build_snapshot(db, month)
+    res = solve_roster(snap)
+    issues = validate(snap, res.entries, list(res.coverage))
+
+    plan = RosterPlan(
+        month=month,
+        version=1,
+        name=name,
+        status=status,
+        input_hash=snap.input_hash,
+        solver_stats={**res.stats, "revision": 1},
+    )
+    db.add(plan)
+    db.flush()
+
+    for ent in res.entries.values():
+        db.add(
+            RosterEntry(
+                plan_id=plan.id,
+                employee_id=ent.employee_id,
+                date=ent.date,
+                status=EntryStatus(ent.status),
+                locked=ent.locked,
+                call_in=ent.call_in,
+                source=EntrySource(ent.source),
+                note=ent.note,
+            )
+        )
+    for cov in res.coverage:
+        db.add(
+            RosterCoverage(
+                plan_id=plan.id,
+                date=cov.date,
+                employee_id=cov.employee_id,
+                process_id=cov.process_id,
+            )
+        )
+    for ir in issues:
+        db.add(
+            Issue(
+                plan_id=plan.id,
+                code=ir.code,
+                severity=IssueSeverity(ir.severity),
+                level=IssueLevel(ir.level),
+                date=ir.date,
+                employee_id=ir.employee_id,
+                brand_id=ir.brand_id,
+                process_id=ir.process_id,
+                message=ir.message,
+                details=ir.details,
+                details_hash=ir.details_hash,
+                fingerprint=ir.fingerprint,
+                state=IssueState.OPEN,
+            )
+        )
+    db.flush()
+    return plan
+
+
+def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, int]:
     """Idempotently populate the database with Section 12 sample data."""
     if db.execute(select(func.count(Pod.id))).scalar_one() > 0:
         return {"skipped": 1}
@@ -69,14 +140,10 @@ def seed_database(db: Session) -> dict[str, int]:
     db.add_all([cp_365, cp_daily_ex_hol, cp_mon_sat])
     db.flush()
 
-    # 4. Public holidays (~14, including weekday and Sunday in 2026-03)
+    # 4. Public holidays (~14 across 2026-2027, including weekday and Sunday in 2026-12)
     holiday_defs = [
         (date(2026, 1, 26), "Republic Day"),
-        (date(2026, 3, 4), "Holi"),  # Wednesday in demo month
-        (date(2026, 3, 15), "Spring Festival"),  # Sunday in demo month
-        (date(2026, 3, 26), "Ram Navami"),
-        (date(2026, 4, 3), "Good Friday"),
-        (date(2026, 4, 14), "Ambedkar Jayanti"),
+        (date(2026, 3, 4), "Holi"),
         (date(2026, 5, 1), "Labour Day"),
         (date(2026, 8, 15), "Independence Day"),
         (date(2026, 9, 14), "Ganesh Chaturthi"),
@@ -84,7 +151,11 @@ def seed_database(db: Session) -> dict[str, int]:
         (date(2026, 10, 20), "Dussehra"),
         (date(2026, 11, 8), "Diwali"),
         (date(2026, 11, 24), "Guru Nanak Jayanti"),
-        (date(2026, 12, 25), "Christmas Day"),
+        (date(2026, 12, 9), "Winter Festival"),  # Wednesday in current demo month
+        (date(2026, 12, 20), "Solstice Day"),  # Sunday in current demo month
+        (date(2026, 12, 25), "Christmas Day"),  # Friday in current demo month
+        (date(2027, 1, 1), "New Year Day"),
+        (date(2027, 1, 26), "Republic Day 2027"),
     ]
     for h_date, h_name in holiday_defs:
         db.add(PublicHoliday(date=h_date, name=h_name, region="IN"))
@@ -118,12 +189,12 @@ def seed_database(db: Session) -> dict[str, int]:
         ("E014", "Tara", "Bravo", EmployeeRole.AGENT, ["CS", "RET", "NDR"], [6], None, None),
         ("E015", "Vivaan", "Bravo", EmployeeRole.AGENT, ["CS", "ACC"], [5], None, None),
         ("E016", "Diya", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
-        ("E017", "Om", "Bravo", EmployeeRole.AGENT, ["CS", "NDR"], [], date(2026, 3, 16), None),
+        ("E017", "Om", "Bravo", EmployeeRole.AGENT, ["CS", "NDR"], [], date(2026, 12, 16), None),
         ("E018", "Vikram", "Bravo", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [1], None, None),
         # Pod Charlie (9)
         ("E019", "Sneha", "Charlie", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
         ("E020", "Riya", "Charlie", EmployeeRole.AGENT, ["CS", "ACC"], [6], None, None),
-        ("E021", "Aditya", "Charlie", EmployeeRole.AGENT, ["CS", "NDR"], [], None, date(2026, 3, 18)),
+        ("E021", "Aditya", "Charlie", EmployeeRole.AGENT, ["CS", "NDR"], [], None, date(2026, 12, 18)),
         ("E022", "Naina", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
         ("E023", "Karan", "Charlie", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [0], None, None),
         ("E024", "Pooja", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
@@ -323,8 +394,8 @@ def seed_database(db: Session) -> dict[str, int]:
     )
     all_brands["CRST"] = (b, ps)
     assign("E014", ps["CS"], AssignmentType.PRIMARY)
-    assign("E017", ps["ACC"], AssignmentType.PRIMARY, start=date(2026, 3, 16))  # mid-month joiner Om
-    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 3, 16))
+    assign("E017", ps["ACC"], AssignmentType.PRIMARY, start=date(2026, 12, 16))  # mid-month joiner Om
+    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 12, 16))
     assign("E018", ps["CS"], AssignmentType.BACKUP)
 
     # Brand 27: MapleRun (CS + ACC, daily ex hol)
@@ -399,28 +470,28 @@ def seed_database(db: Session) -> dict[str, int]:
     db.add(
         CompOffLedger(
             employee_id=emp_by_code["E014"].id,
-            date=date(2026, 2, 22),
+            date=date(2026, 11, 24),
             delta=1,
             source="HOLIDAY_WORK",
             note="Carry-over holiday work credit",
         )
     )
 
-    # 9. Leaves for 2026-03 demonstrating Section 12.3 conditions:
+    # 9. Leaves for 2026-12 demonstrating Section 12.3 conditions:
     leave_defs = [
         # Sole 365 resource Kabir (Veloce) planned leave -> gap filled by floater Isha
-        ("E005", date(2026, 3, 10), date(2026, 3, 11), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Family trip"),
+        ("E005", date(2026, 12, 10), date(2026, 12, 11), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Family trip"),
         # Sole 365 resource Aarav (Glowbar) PENDING leave -> what-if preview & demo approval
-        ("E002", date(2026, 3, 13), date(2026, 3, 15), LeaveType.PLANNED_LEAVE, LeaveStatus.PENDING, "Wedding travel"),
+        ("E002", date(2026, 12, 14), date(2026, 12, 16), LeaveType.PLANNED_LEAVE, LeaveStatus.PENDING, "Wedding travel"),
         # Unavoidable gap: Zoya (Kinetix, OTHER, no backup) approved leave
-        ("E006", date(2026, 3, 18), date(2026, 3, 18), LeaveType.SICK, LeaveStatus.APPROVED, "Medical appointment"),
-        # Two brands needing same backup Vikram on 2026-03-24 (NovaCare HIGH vs PureLeaf NORMAL)
-        ("E011", date(2026, 3, 24), date(2026, 3, 24), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
-        ("E013", date(2026, 3, 24), date(2026, 3, 24), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
+        ("E006", date(2026, 12, 18), date(2026, 12, 18), LeaveType.SICK, LeaveStatus.APPROVED, "Medical appointment"),
+        # Two brands needing same backup Vikram on 2026-12-22 (NovaCare HIGH vs PureLeaf NORMAL)
+        ("E011", date(2026, 12, 22), date(2026, 12, 22), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
+        ("E013", date(2026, 12, 22), date(2026, 12, 22), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Personal day"),
         # Approved COMP_OFF leave for Tara (backed by comp_off_ledger +1)
-        ("E014", date(2026, 3, 20), date(2026, 3, 20), LeaveType.COMP_OFF, LeaveStatus.APPROVED, "Comp-off for holiday work"),
+        ("E014", date(2026, 12, 21), date(2026, 12, 21), LeaveType.COMP_OFF, LeaveStatus.APPROVED, "Comp-off for holiday work"),
         # Regular planned leave on multi-resource/Mon-Sat brand
-        ("E024", date(2026, 3, 27), date(2026, 3, 28), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Weekend break"),
+        ("E024", date(2026, 12, 28), date(2026, 12, 29), LeaveType.PLANNED_LEAVE, LeaveStatus.APPROVED, "Year-end break"),
     ]
     for ecode, s_d, e_d, ltype, lstatus, reason in leave_defs:
         db.add(
@@ -436,6 +507,11 @@ def seed_database(db: Session) -> dict[str, int]:
 
     db.commit()
 
+    if with_initial_rosters:
+        _seed_plan_for_month(db, "2026-11", "November 2026 Published", PlanStatus.PUBLISHED)
+        _seed_plan_for_month(db, "2026-12", "December 2026 Draft v1", PlanStatus.DRAFT)
+        db.commit()
+
     return {
         "pods": len(pods),
         "employees": len(emp_by_code),
@@ -449,11 +525,11 @@ def seed_database(db: Session) -> dict[str, int]:
 def seed_if_empty() -> dict[str, int] | None:
     Base.metadata.create_all(bind=engine)
     with session_scope() as db:
-        return seed_database(db)
+        return seed_database(db, with_initial_rosters=True)
 
 
 if __name__ == "__main__":
     Base.metadata.create_all(bind=engine)
     with session_scope() as db:
-        summary = seed_database(db)
+        summary = seed_database(db, with_initial_rosters=True)
         print("Seed summary:", summary)

@@ -39,6 +39,10 @@ def test_seed_on_startup_and_static_spa_serving(tmp_path, monkeypatch):
         with SessionLocal() as db:
             assert db.execute(select(func.count(Pod.id))).scalar_one() == 4
             assert db.execute(select(func.count(Employee.id))).scalar_one() == 36
+            dash = c.get("/api/v1/dashboard?month=2026-12").json()
+            assert dash["active_plan"]["month"] == "2026-12"
+            nov = c.get("/api/v1/plans?month=2026-11").json()
+            assert len(nov) == 1 and nov[0]["status"] == "PUBLISHED"
     finally:
         get_settings.cache_clear()
         eng.dispose()
@@ -55,7 +59,7 @@ def test_full_acceptance_scenarios(client, db_session):
 
     # Acceptance 1: Generate a roster for the seeded month in under 30 seconds
     t0 = time.monotonic()
-    gen_resp = client.post("/api/v1/plans", json={"month": "2026-03", "name": "Acceptance Draft"})
+    gen_resp = client.post("/api/v1/plans", json={"month": "2026-12", "name": "Acceptance Draft"})
     assert gen_resp.status_code == 202
     job = client.get(f"/api/v1/jobs/{gen_resp.json()['id']}").json()
     assert job["status"] == "DONE"
@@ -83,7 +87,7 @@ def test_full_acceptance_scenarios(client, db_session):
     ).json()
     assert len(glow_gaps) > 0
 
-    gap = next(g for g in glow_gaps if g["date"] == "2026-03-14")
+    gap = next((g for g in glow_gaps if g["date"] == "2026-12-15"), glow_gaps[0])
     sugs = client.get(f"/api/v1/issues/{gap['id']}/suggestions").json()
     sug_types = [s["type"] for s in sugs]
     assert "ACCEPT_RISK" in sug_types

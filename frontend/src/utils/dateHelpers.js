@@ -3,7 +3,39 @@ import { format, parseISO } from 'date-fns';
 export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /**
- * Format an ISO date string as "14 Mar".
+ * Return local current YYYY-MM string (e.g. "2026-12").
+ * @returns {string}
+ */
+export function getCurrentMonth() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/**
+ * Return true if month (YYYY-MM) is before current month.
+ * @param {string} month
+ * @returns {boolean}
+ */
+export function isPastMonth(month) {
+  return Boolean(month) && month < getCurrentMonth();
+}
+
+/**
+ * Shift a YYYY-MM string by delta months (-1 or +1).
+ * @param {string} month
+ * @param {number} delta
+ * @returns {string}
+ */
+export function shiftMonth(month, delta) {
+  const [yStr, mStr] = (month || getCurrentMonth()).split('-');
+  const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Format an ISO date string as "14 Dec".
  * @param {string | null | undefined} isoDate
  * @returns {string}
  */
@@ -26,7 +58,7 @@ export function weekdayLabel(wd) {
 }
 
 /**
- * Format YYYY-MM as "March 2026".
+ * Format YYYY-MM as "December 2026".
  * @param {string} month
  * @returns {string}
  */

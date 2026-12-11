@@ -2,18 +2,18 @@ import React from 'react';
 import PropTypes from 'prop-types';
 
 const COLOR_MAP = {
-  gray: 'bg-slate-100 text-slate-700 border-slate-200',
-  green: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  red: 'bg-red-100 text-red-800 border-red-200',
-  amber: 'bg-amber-100 text-amber-800 border-amber-200',
-  blue: 'bg-blue-100 text-blue-800 border-blue-200',
-  purple: 'bg-purple-100 text-purple-800 border-purple-200',
+  gray: 'bg-[#A5A79B]/25 text-[#2A1A19] border-[#A5A79B]',
+  green: 'bg-[#E8D2B5] text-[#590907] border-[#A5A79B]',
+  red: 'bg-[#590907] text-[#E8D2B5] border-[#590907]',
+  amber: 'bg-[#E8D2B5]/80 text-[#590907] border-[#590907]/40',
+  blue: 'bg-[#A5A79B]/35 text-[#2A1A19] border-[#A5A79B]',
+  purple: 'bg-[#590907]/15 text-[#590907] border-[#590907]/30',
 };
 
 export default function Badge({ children, color = 'gray' }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
         COLOR_MAP[color] || COLOR_MAP.gray
       }`}
     >

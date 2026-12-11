@@ -2,10 +2,10 @@ import React from 'react';
 import { useRosterContext } from '../../state/RosterContext.jsx';
 
 const VARIANT_CLASSES = {
-  info: 'bg-slate-900 text-white',
-  success: 'bg-emerald-700 text-white',
-  warning: 'bg-amber-600 text-white',
-  error: 'bg-red-700 text-white',
+  info: 'bg-[#590907] text-[#E8D2B5]',
+  success: 'bg-[#590907] text-white border border-[#E8D2B5]',
+  warning: 'bg-[#E8D2B5] text-[#590907] border border-[#590907]',
+  error: 'bg-[#590907] text-white border-2 border-red-300',
 };
 
 export default function ToastContainer() {

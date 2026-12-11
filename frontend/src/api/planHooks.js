@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client.js';
 
+export function useDashboard(month) {
+  const qs = month ? `?month=${encodeURIComponent(month)}` : '';
+  return useQuery({
+    queryKey: ['dashboard', month || 'current'],
+    queryFn: () => apiFetch(`/dashboard${qs}`),
+  });
+}
+
 export function usePlans(month) {
   const qs = month ? `?month=${encodeURIComponent(month)}` : '';
   return useQuery({

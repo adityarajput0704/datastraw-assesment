@@ -18,6 +18,7 @@ import {
   useRevisePlan,
   useValidatePlan,
 } from '../api/planHooks.js';
+import { formatMonthLabel, isPastMonth } from '../utils/dateHelpers.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
 
 export default function Issues() {
@@ -55,13 +56,15 @@ export default function Issues() {
   const repairApplyMut = useApplyRepair(selectedPlan?.id);
   const publishMut = usePublishPlan(selectedPlan?.id);
   const [repairProposal, setRepairProposal] = useState(null);
+  const past = isPastMonth(state.month);
 
   const publishFailures = [];
   if (selectedPlan) {
+    if (past) publishFailures.push('Past month cannot be modified');
     if (selectedPlan.status !== 'DRAFT') publishFailures.push(`Plan status is ${selectedPlan.status}`);
-    if (selectedPlan.is_stale) publishFailures.push('Plan is stale — run Re-check first');
+    if (selectedPlan.is_stale) publishFailures.push('Inputs changed — click Re-check first');
     if (selectedPlan.open_blocker_count > 0) {
-      publishFailures.push(`${selectedPlan.open_blocker_count} open BLOCKER issue(s)`);
+      publishFailures.push(`${selectedPlan.open_blocker_count} must-fix issue(s) remaining`);
     }
   }
   const canPublish = selectedPlan && publishFailures.length === 0;
@@ -94,11 +97,15 @@ export default function Issues() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Issues & Publish Gate</h1>
-          <p className="text-sm text-slate-500">
-            Review grouped conflicts, resolve or accept BLOCKERs with a reason, and publish.
+          <h1 className="text-xl font-bold text-[#590907]">
+            Fix Issues & Publish — {formatMonthLabel(state.month)}
+          </h1>
+          <p className="text-sm text-[#2A1A19]/75">
+            {past
+              ? 'Past month archive (read-only). Issues below are historical.'
+              : 'Fix "Must Fix" gaps using one-click suggestions or accept them with a written reason before publishing.'}
           </p>
         </div>
 
@@ -107,7 +114,7 @@ export default function Issues() {
             value={state.month}
             onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
           />
-          {selectedPlan && (
+          {!past && selectedPlan && (
             <>
               {selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
                 <button
@@ -170,11 +177,11 @@ export default function Issues() {
               <button
                 type="button"
                 disabled={!canPublish || publishMut.isPending}
-                title={canPublish ? 'Publish draft roster' : publishFailures.join(' · ')}
+                title={canPublish ? 'Publish schedule' : publishFailures.join(' · ')}
                 onClick={handlePublish}
-                className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600"
+                className="rounded-md bg-[#590907] px-3.5 py-1.5 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:bg-[#A5A79B]/40 disabled:text-[#2A1A19]/60"
               >
-                Publish Roster
+                Publish Schedule
               </button>
             </>
           )}
@@ -195,10 +202,10 @@ export default function Issues() {
           onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
           className="rounded border border-slate-300 px-2.5 py-1 text-xs"
         >
-          <option value="">All Severities</option>
-          <option value="BLOCKER">BLOCKER</option>
-          <option value="WARNING">WARNING</option>
-          <option value="INFO">INFO</option>
+          <option value="">All Priorities</option>
+          <option value="BLOCKER">Must Fix (Blocker)</option>
+          <option value="WARNING">Warning</option>
+          <option value="INFO">Info Note</option>
         </select>
         <select
           aria-label="Filter state"

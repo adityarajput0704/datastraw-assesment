@@ -61,12 +61,12 @@ export default function CoverageStrip({ days, coverage, maxRows = 12 }) {
                       key={day.date}
                       title={title}
                       data-cov-state={cell.state}
-                      className={`min-w-[44px] border-r border-slate-100 px-1 py-1 text-center font-semibold ${
+                      className={`min-w-[44px] border-r border-[#A5A79B]/30 px-1 py-1 text-center font-semibold ${
                         isGap
-                          ? 'bg-red-100 text-red-800'
+                          ? 'bg-[#590907] text-[#E8D2B5]'
                           : isRisk
-                            ? 'bg-amber-50 text-amber-800'
-                            : 'bg-emerald-50 text-emerald-700'
+                            ? 'bg-[#E8D2B5]/70 text-[#590907]'
+                            : 'bg-[#E8D2B5]/25 text-[#2A1A19]'
                       }`}
                     >
                       {cell.supply}/{cell.required}

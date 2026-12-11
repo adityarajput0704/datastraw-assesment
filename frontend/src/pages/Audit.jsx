@@ -9,11 +9,11 @@ export default function Audit() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Audit Log</h1>
-          <p className="text-sm text-slate-500">
-            Chronological history of setup changes, roster generations, edits, acknowledgements, and publishes.
+          <h1 className="text-xl font-bold text-[#590907]">Change History</h1>
+          <p className="text-sm text-[#2A1A19]/75">
+            Every setup update, leave approval, manual shift edit, and schedule publish is recorded here.
           </p>
         </div>
         {state.selectedPlanId && (

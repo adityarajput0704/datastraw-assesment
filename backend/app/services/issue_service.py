@@ -28,6 +28,7 @@ from app.models.organization import Brand, Employee, Process
 from app.models.roster import Issue, RosterCoverage, RosterEntry, RosterPlan
 from app.repositories.snapshot_repo import build_snapshot, load_plan_entries_and_coverage
 from app.services.audit import require_approval_role, write_audit
+from app.services.month_guard import ensure_editable_month
 
 
 def _issue_to_dict(iss: Issue) -> dict[str, Any]:
@@ -140,6 +141,7 @@ def apply_cell_edits(
     actor: str,
 ) -> dict[str, Any]:
     """Apply manual cell edits, auto-lock cells, run delta validation, and log audit."""
+    ensure_editable_month(plan.month)
     if plan.status != PlanStatus.DRAFT:
         raise AppError(
             code="PLAN_NOT_DRAFT",
@@ -316,6 +318,7 @@ def set_cells_lock(
     locked: bool,
     actor: str,
 ) -> dict[str, Any]:
+    ensure_editable_month(plan.month)
     if plan.status != PlanStatus.DRAFT:
         raise AppError("PLAN_NOT_DRAFT", "Only DRAFT plans can be locked/unlocked", status_code=409)
     updated = 0

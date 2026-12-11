@@ -9,13 +9,23 @@ from app.schemas.plans import PlanGenerateRequest, PlanSummaryOut, SolverJobOut
 from app.services.audit import get_actor_role
 from app.services.plan_service import (
     build_coverage_matrix,
+    build_dashboard_summary,
     build_roster_view,
     enqueue_generation_job,
     execute_generation_job,
     serialize_plan_summary,
 )
+from app.services.month_guard import current_month
 
 router = APIRouter(tags=["plans"])
+
+
+@router.get("/dashboard")
+def get_dashboard_summary(
+    month: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    return build_dashboard_summary(db, month or current_month())
 
 
 @router.post("/plans", response_model=SolverJobOut, status_code=status.HTTP_202_ACCEPTED)

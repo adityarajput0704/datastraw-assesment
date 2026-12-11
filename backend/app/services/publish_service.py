@@ -13,11 +13,13 @@ from app.models.staffing import CompOffLedger
 from app.repositories.snapshot_repo import build_snapshot, load_plan_entries_and_coverage
 from app.services.audit import require_approval_role, write_audit
 from app.services.issue_service import apply_reconciliation_to_db
+from app.services.month_guard import ensure_editable_month
 
 
 def publish_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
     """Run all Section 8.5 publish checks on the server and publish if clean."""
     require_approval_role(actor)
+    ensure_editable_month(plan.month)
 
     failed_checks: list[dict[str, str]] = []
 

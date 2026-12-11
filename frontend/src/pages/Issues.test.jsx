@@ -90,14 +90,14 @@ describe('Issues page and CellPopover', () => {
     wrap(<Issues />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Glowbar CS has 2 coverage gap days/i)).toBeInTheDocument();
+      expect(screen.getByText(/Glowbar CS has 2 days with missing staff for client/i)).toBeInTheDocument();
     });
 
-    const pubBtn = screen.getByRole('button', { name: 'Publish Roster' });
+    const pubBtn = screen.getByRole('button', { name: 'Publish Schedule' });
     expect(pubBtn).toBeDisabled();
-    expect(pubBtn.getAttribute('title')).toContain('1 open BLOCKER');
+    expect(pubBtn.getAttribute('title')).toContain('1 must-fix');
 
-    await userEvent.click(screen.getByRole('button', { name: /Details \(2\)/i }));
+    await userEvent.click(screen.getByRole('button', { name: /See Fixes \(2\)/i }));
     const acceptBtns = screen.getAllByRole('button', { name: 'Accept with Reason' });
     await userEvent.click(acceptBtns[0]);
     await userEvent.type(

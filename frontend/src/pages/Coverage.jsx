@@ -40,11 +40,11 @@ export default function Coverage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Coverage Heatmap</h1>
-          <p className="text-sm text-slate-500">
-            Daily supply vs required staff across every active brand and process.
+          <h1 className="text-xl font-bold text-[#590907]">Client Coverage Heatmap</h1>
+          <p className="text-sm text-[#2A1A19]/75">
+            See every client process day-by-day: dark red means understaffed, sand means single-person risk, light cream means covered.
           </p>
         </div>
 
@@ -69,18 +69,18 @@ export default function Coverage() {
         </div>
       </div>
 
-      <div className="flex items-center gap-4 text-xs text-slate-600">
+      <div className="flex items-center gap-4 text-xs text-[#2A1A19]/80">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-emerald-200 border border-emerald-400" /> OK
+          <span className="h-3 w-3 rounded bg-[#E8D2B5]/35 border border-[#A5A79B]" /> Covered
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-amber-200 border border-amber-400" /> At-risk (SPOF)
+          <span className="h-3 w-3 rounded bg-[#E8D2B5] border border-[#590907]/40" /> Single-Person Risk
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-red-200 border border-red-400" /> Gap
+          <span className="h-3 w-3 rounded bg-[#590907] border border-[#590907]" /> Missing Staff (Gap)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded bg-slate-200 border border-slate-300" /> Closed
+          <span className="h-3 w-3 rounded bg-[#A5A79B]/25 border border-[#A5A79B]" /> Closed
         </span>
       </div>
 
@@ -133,10 +133,10 @@ export default function Coverage() {
                     }
                     const cls =
                       cell.state === 'GAP'
-                        ? 'bg-red-100 text-red-900 font-bold'
+                        ? 'bg-[#590907] text-[#E8D2B5] font-bold'
                         : cell.state === 'AT_RISK'
-                          ? 'bg-amber-50 text-amber-800'
-                          : 'bg-emerald-50 text-emerald-700';
+                          ? 'bg-[#E8D2B5]/75 text-[#590907]'
+                          : 'bg-[#E8D2B5]/25 text-[#2A1A19]';
                     const offTip = (cell.off_employees || [])
                       .map((e) => `${e.name} (${e.status})`)
                       .join(', ');
