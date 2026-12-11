@@ -104,4 +104,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 0: Scaffold (FastAPI, React/Vite JS, Dockerfile, `.env.example`, `docs/`, `README.md`)
 - [x] Phase 1: Data layer, CRUD routers, Alembic migration, and idempotent seed script (`4 pods`, `36 employees`, `30 brands`, `62 processes`, `14 holidays`, `7 leaves`)
 - [x] Phase 2: Pure `CalendarEngine` and immutable `Snapshot` repository (`is_operating`, `required`, `employee_can_work`, day classification, partial-week `round(weekly_offs * counted_days / 7)`)
-- [ ] Phase 3: Pure `ValidationEngine` with full 18-code issue catalog, delta scope, and fingerprints
+- [x] Phase 3: Pure `ValidationEngine` with all 18 issue codes, delta validation by scope, fingerprint matching, and acceptance-reopening on `details_hash` changes
+- [ ] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, and `/plans` + `/coverage` APIs
