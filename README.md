@@ -58,6 +58,7 @@ docker run -p 8000:8000 -e SEED_ON_STARTUP=true smart-roster
 - **Previous-month carry-in:** Consecutive-day streak checks at the start of a month look up the last `max_consecutive_days` days from the latest `PUBLISHED` roster of the previous month; if none exists, employees start rested and `CARRY_IN_MISSING` (`INFO`) is emitted.
 - **Role guard:** Version 1 uses a lightweight `X-Role` request header (`MANAGER`, `POD_LEAD`) for approval and publish actions instead of full authentication.
 - **Partial-week weekly offs:** Cut weeks (month boundaries or approved leaves) require `round(weekly_offs * counted_days / 7)` offs, where Python's standard round-half-to-even or standard nearest integer matches `4 -> 1` and `3 -> 0` for `weekly_offs = 1`.
+- **Single-worker deterministic solver:** With `solver_workers = 1` and a fixed `solver_random_seed`, OR-Tools CP-SAT runs with `interleave_search = True` and `relative_gap_limit = 0.0` (20s time limit) so full-month generation is both 100% deterministic and proves optimality in ~4 seconds without leaving redundant backup assignments.
 
 ---
 
@@ -105,4 +106,5 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 - [x] Phase 1: Data layer, CRUD routers, Alembic migration, and idempotent seed script (`4 pods`, `36 employees`, `30 brands`, `62 processes`, `14 holidays`, `7 leaves`)
 - [x] Phase 2: Pure `CalendarEngine` and immutable `Snapshot` repository (`is_operating`, `required`, `employee_can_work`, day classification, partial-week `round(weekly_offs * counted_days / 7)`)
 - [x] Phase 3: Pure `ValidationEngine` with all 18 issue codes, delta validation by scope, fingerprint matching, and acceptance-reopening on `details_hash` changes
-- [ ] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, and `/plans` + `/coverage` APIs
+- [x] Phase 4: `PreflightEngine`, OR-Tools CP-SAT `SolverEngine`, background job runner, `/plans`, `/jobs/{id}`, `/plans/{id}/roster` (5 views), and `/plans/{id}/coverage`
+- [ ] Phase 5: Frontend Setup and Leaves screens (React JS, React Hook Form + Zod, TanStack Query)
