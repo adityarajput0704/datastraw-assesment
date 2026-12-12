@@ -197,16 +197,35 @@ def analyze_impact(db: Session, plan: RosterPlan, body: dict[str, Any]) -> dict[
 
 
 def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
-    """Explain what happens if a leave is approved: uncovered days, affected brands, and best cover suggestions."""
-    from app.engines.plain_text import format_plain_date, format_plain_date_list
-    from app.models.organization import Employee
-
+    """Explain what happens if an existing leave is approved."""
     lv = db.get(Leave, leave_id)
     if not lv:
         raise AppError("LEAVE_NOT_FOUND", f"Leave {leave_id} not found", status_code=404)
-    emp = db.get(Employee, lv.employee_id)
-    emp_name = emp.name if emp else f"Employee {lv.employee_id}"
-    month = lv.start_date.strftime("%Y-%m")
+    return preview_leave_impact_draft(
+        db,
+        employee_id=lv.employee_id,
+        start_date=lv.start_date,
+        end_date=lv.end_date,
+        leave_type=lv.type.value,
+        leave_id=lv.id,
+    )
+
+
+def preview_leave_impact_draft(
+    db: Session,
+    employee_id: int,
+    start_date: dt.date,
+    end_date: dt.date,
+    leave_type: str = "PLANNED_LEAVE",
+    leave_id: int | None = None,
+) -> dict[str, Any]:
+    """Explain what happens if a leave (existing or draft) is approved: uncovered days, affected brands, and cover."""
+    from app.engines.plain_text import format_plain_date, format_plain_date_list
+    from app.models.organization import Employee
+
+    emp = db.get(Employee, employee_id)
+    emp_name = emp.name if emp else f"Employee {employee_id}"
+    month = start_date.strftime("%Y-%m")
 
     plans = db.execute(
         select(RosterPlan)
@@ -216,17 +235,30 @@ def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
     plan = next((p for p in plans if p.status == PlanStatus.DRAFT), plans[0] if plans else None)
     if plan is None:
         return {
-            "leave_id": lv.id,
-            "employee_id": lv.employee_id,
+            "leave_id": leave_id,
+            "employee_id": employee_id,
             "employee_name": emp_name,
             "has_plan": False,
             "affected_brands": [],
             "uncovered_days": [],
+            "gap_days_count": 0,
+            "best_cover_name": None,
+            "impact_label": "Safe to approve",
             "best_cover_suggestions": [],
             "summary": f"No schedule built for {month} yet. Approving will block {emp_name} when the schedule is built.",
         }
 
-    impact = analyze_impact(db, plan, {"type": "leave", "leave_id": lv.id})
+    impact = analyze_impact(
+        db,
+        plan,
+        {
+            "type": "leave",
+            "employee_id": employee_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "leave_type": leave_type,
+        },
+    )
 
     # Build post-leave simulated state to extract best cover suggestions for uncovered days
     base_snapshot = build_snapshot(db, plan.month, plan_id=plan.id)
@@ -234,13 +266,13 @@ def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
     sim_entries = dict(base_entries)
     sim_coverage = list(base_coverage)
     month_dates = set(base_snapshot.dates)
-    cur = lv.start_date
-    while cur <= lv.end_date:
+    cur = start_date
+    while cur <= end_date:
         if cur in month_dates:
-            st = "COMP_OFF" if lv.type.value == "COMP_OFF" else "LEAVE"
-            sim_entries[(lv.employee_id, cur)] = EntryData(lv.employee_id, cur, st)
+            st = "COMP_OFF" if leave_type == "COMP_OFF" else "LEAVE"
+            sim_entries[(employee_id, cur)] = EntryData(employee_id, cur, st)
             sim_coverage = [
-                c for c in sim_coverage if not (c.employee_id == lv.employee_id and c.date == cur)
+                c for c in sim_coverage if not (c.employee_id == employee_id and c.date == cur)
             ]
         cur += dt.timedelta(days=1)
 
@@ -250,11 +282,11 @@ def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
         plan_id=plan.id,
         extra_leaves=[
             LeaveData(
-                id=lv.id,
-                employee_id=lv.employee_id,
-                start_date=lv.start_date,
-                end_date=lv.end_date,
-                type=lv.type.value,
+                id=leave_id or -999,
+                employee_id=employee_id,
+                start_date=start_date,
+                end_date=end_date,
+                type=leave_type,
                 status="APPROVED",
             )
         ],
@@ -282,7 +314,7 @@ def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
             {
                 "code": "COVERAGE_GAP",
                 "process_id": row["process_id"],
-                "employee_id": lv.employee_id,
+                "employee_id": employee_id,
                 "date": row["date"],
             },
             sim_snapshot,
@@ -316,28 +348,37 @@ def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
 
     uncov_dates = sorted({dt.date.fromisoformat(u["date"]) for u in uncovered_days})
     brands_text = ", ".join(impact["affected_brands"]) if impact["affected_brands"] else "no client"
+    cover_name = (
+        best_cover_suggestions[0]["cover_employee_name"]
+        if best_cover_suggestions and best_cover_suggestions[0]["cover_employee_name"]
+        else None
+    )
     if uncov_dates:
-        cover_name = (
-            best_cover_suggestions[0]["cover_employee_name"]
-            if best_cover_suggestions and best_cover_suggestions[0]["cover_employee_name"]
-            else None
-        )
         cover_note = f" Suggested cover: {cover_name}." if cover_name else " No backup cover is available."
         summary = (
             f"Approving this leaves {brands_text} with nobody on "
             f"{format_plain_date_list(uncov_dates)}.{cover_note}"
         )
+        impact_label = (
+            f"Creates a gap: suggested cover {cover_name}"
+            if cover_name
+            else f"Creates a gap on {len(uncov_dates)} day(s)"
+        )
     else:
         summary = f"Approving this causes no uncovered days for {brands_text}."
+        impact_label = "Safe to approve"
 
     return {
-        "leave_id": lv.id,
+        "leave_id": leave_id,
         "plan_id": plan.id,
-        "employee_id": lv.employee_id,
+        "employee_id": employee_id,
         "employee_name": emp_name,
         "has_plan": True,
         "affected_brands": impact["affected_brands"],
         "uncovered_days": uncovered_days,
+        "gap_days_count": len(uncov_dates),
+        "best_cover_name": cover_name,
+        "impact_label": impact_label,
         "best_cover_suggestions": best_cover_suggestions,
         "summary": summary,
     }

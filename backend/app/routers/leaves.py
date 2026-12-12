@@ -110,6 +110,31 @@ def create_leave(
     return leave
 
 
+class LeavePreviewBody(LeaveCreate):
+    pass
+
+
+@router.post("/preview")
+def preview_leave_before_submit(
+    body: LeavePreviewBody,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    if ctx.is_team_member and ctx.employee_id != body.employee_id:
+        raise AppError("FORBIDDEN_ROLE", "Team members can only preview leave for themselves.", 403)
+    if body.end_date < body.start_date:
+        raise AppError("INVALID_DATES", "end_date must be on or after start_date", 400)
+    from app.services.change_service import preview_leave_impact_draft
+
+    return preview_leave_impact_draft(
+        db,
+        employee_id=body.employee_id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        leave_type=body.type.value,
+    )
+
+
 @router.post("/{leave_id}/impact")
 def get_leave_impact(
     leave_id: int,

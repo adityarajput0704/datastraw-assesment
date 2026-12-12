@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
-import { z } from 'zod';
+import React, { useEffect, useState } from 'react';
+import { apiFetch } from '../api/client.js';
 import Badge from '../components/common/Badge.jsx';
 import Modal from '../components/common/Modal.jsx';
-import EntityForm from '../components/setup/EntityForm.jsx';
 import EntityTable from '../components/setup/EntityTable.jsx';
 import { useEmployees, useLeaves, useResourceMutation } from '../api/masterHooks.js';
 import {
@@ -13,19 +12,6 @@ import {
 } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
 import { formatPlainDate } from '../utils/dateHelpers.js';
-
-const leaveSchema = z
-  .object({
-    employee_id: z.coerce.number().int().positive('Select person'),
-    start_date: z.string().min(10, 'Start date required'),
-    end_date: z.string().min(10, 'End date required'),
-    type: z.enum(['PLANNED_LEAVE', 'SICK', 'COMP_OFF', 'UNPAID']),
-    reason: z.string().optional(),
-  })
-  .refine((d) => d.end_date >= d.start_date, {
-    message: 'End date must be on or after start date',
-    path: ['end_date'],
-  });
 
 const STATUS_DISPLAY = {
   APPROVED: { text: 'Approved', color: 'green' },
@@ -40,6 +26,168 @@ const LEAVE_TYPE_DISPLAY = {
   COMP_OFF: 'Comp-off',
   UNPAID: 'Unpaid leave',
 };
+
+function LiveLeaveForm({
+  selectableEmployees,
+  defaultEmployeeId,
+  onSubmit,
+  onCancel,
+  submitting,
+}) {
+  const [empId, setEmpId] = useState(defaultEmployeeId || '');
+  const [startDate, setStartDate] = useState('2026-12-16');
+  const [endDate, setEndDate] = useState('2026-12-16');
+  const [leaveType, setLeaveType] = useState('PLANNED_LEAVE');
+  const [reason, setReason] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!empId || !startDate || !endDate || endDate < startDate) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setPreviewLoading(true);
+    apiFetch('/leaves/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        employee_id: Number(empId),
+        start_date: startDate,
+        end_date: endDate,
+        type: leaveType,
+        reason,
+      }),
+    })
+      .then((res) => {
+        if (!cancelled) setPreview(res);
+      })
+      .catch(() => {
+        if (!cancelled) setPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [empId, startDate, endDate, leaveType]);
+
+  const invalidDates = endDate < startDate;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!empId || invalidDates) return;
+        onSubmit({
+          employee_id: Number(empId),
+          start_date: startDate,
+          end_date: endDate,
+          type: leaveType,
+          reason,
+        });
+      }}
+      className="space-y-3 text-sm"
+    >
+      <label className="block">
+        <span className="block font-semibold text-[#590907]">Person</span>
+        <select
+          value={empId}
+          onChange={(e) => setEmpId(e.target.value)}
+          className="mt-1 w-full rounded border border-[#A5A79B] px-3 py-1.5"
+        >
+          {selectableEmployees.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="block font-semibold text-[#590907]">Start Date</span>
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="mt-1 w-full rounded border border-[#A5A79B] px-3 py-1.5"
+          />
+        </label>
+        <label className="block">
+          <span className="block font-semibold text-[#590907]">End Date</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="mt-1 w-full rounded border border-[#A5A79B] px-3 py-1.5"
+          />
+        </label>
+      </div>
+      {invalidDates && (
+        <p className="text-xs text-rose-700">End date must be on or after start date.</p>
+      )}
+      <label className="block">
+        <span className="block font-semibold text-[#590907]">Leave Type</span>
+        <select
+          value={leaveType}
+          onChange={(e) => setLeaveType(e.target.value)}
+          className="mt-1 w-full rounded border border-[#A5A79B] px-3 py-1.5"
+        >
+          <option value="PLANNED_LEAVE">Planned leave</option>
+          <option value="SICK">Sick leave</option>
+          <option value="COMP_OFF">Comp-off</option>
+          <option value="UNPAID">Unpaid leave</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="block font-semibold text-[#590907]">Reason</span>
+        <input
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Optional note"
+          className="mt-1 w-full rounded border border-[#A5A79B] px-3 py-1.5"
+        />
+      </label>
+
+      {previewLoading && (
+        <div className="rounded-lg border border-[#A5A79B]/50 bg-[#F8F5F0] p-3 text-xs text-[#2A1A19]">
+          Checking schedule impact...
+        </div>
+      )}
+      {preview && !previewLoading && (
+        <div
+          className={`rounded-lg border p-3 text-xs ${
+            preview.gap_days_count > 0
+              ? 'border-amber-300 bg-amber-50 text-amber-950'
+              : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+          }`}
+        >
+          <div className="font-bold">{preview.impact_label}</div>
+          <p className="mt-1">{preview.summary}</p>
+        </div>
+      )}
+
+      <div className="flex justify-end gap-2 pt-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-md border border-[#A5A79B] px-3 py-1.5 text-xs font-semibold text-[#590907]"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={submitting || invalidDates || !empId}
+          className="rounded-md bg-[#590907] px-3.5 py-1.5 text-xs font-semibold text-[#E8D2B5] disabled:opacity-50"
+        >
+          {submitting ? 'Submitting...' : 'Submit request'}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function Leaves() {
   const { state, pushToast } = useRosterContext();
@@ -78,7 +226,12 @@ export default function Leaves() {
         body: { status: nextStatus },
       });
       const label = STATUS_DISPLAY[nextStatus]?.text || nextStatus;
-      pushToast(`Leave request marked ${label}`, 'success');
+      pushToast(
+        nextStatus === 'APPROVED'
+          ? 'Approved — schedule repaired automatically'
+          : `Leave request marked ${label}`,
+        'success',
+      );
     } catch (e) {
       pushToast(e.message, 'error');
     }
@@ -292,37 +445,9 @@ export default function Leaves() {
       />
 
       <Modal open={openCreate} title="Request Leave" onClose={() => setOpenCreate(false)}>
-        <EntityForm
-          schema={leaveSchema}
-          defaultValues={{
-            employee_id: (isTeamMember && state.employeeId) || selectableEmployees[0]?.id || '',
-            start_date: '2026-12-16',
-            end_date: '2026-12-16',
-            type: 'PLANNED_LEAVE',
-            reason: '',
-          }}
-          fields={[
-            {
-              name: 'employee_id',
-              label: 'Person',
-              type: 'select',
-              options: selectableEmployees.map((e) => ({ value: e.id, label: e.name })),
-            },
-            { name: 'start_date', label: 'Start Date', type: 'date' },
-            { name: 'end_date', label: 'End Date', type: 'date' },
-            {
-              name: 'type',
-              label: 'Leave Type',
-              type: 'select',
-              options: [
-                { value: 'PLANNED_LEAVE', label: 'Planned leave' },
-                { value: 'SICK', label: 'Sick leave' },
-                { value: 'COMP_OFF', label: 'Comp-off' },
-                { value: 'UNPAID', label: 'Unpaid leave' },
-              ],
-            },
-            { name: 'reason', label: 'Reason', type: 'text' },
-          ]}
+        <LiveLeaveForm
+          selectableEmployees={selectableEmployees}
+          defaultEmployeeId={(isTeamMember && state.employeeId) || selectableEmployees[0]?.id || ''}
           onSubmit={async (vals) => {
             try {
               await leaveMut.mutateAsync({
