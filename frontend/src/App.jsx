@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
+import HowItWorksModal from './components/common/HowItWorksModal.jsx';
 import ToastContainer from './components/common/Toast.jsx';
 import Audit from './pages/Audit.jsx';
 import Coverage from './pages/Coverage.jsx';
@@ -22,6 +23,7 @@ const navItems = [
 
 function AppShell() {
   const { state, dispatch } = useRosterContext();
+  const [openHowItWorks, setOpenHowItWorks] = useState(false);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F5F0] text-[#2A1A19]">
@@ -56,19 +58,28 @@ function AppShell() {
               ))}
             </nav>
           </div>
-          <label className="flex items-center gap-2 text-xs font-medium text-[#E8D2B5]">
-            <span>Signed in as</span>
-            <select
-              aria-label="Active role"
-              value={state.role}
-              onChange={(e) => dispatch({ type: 'SET_ROLE', role: e.target.value })}
-              className="rounded-md bg-[#E8D2B5] px-2.5 py-1 text-xs font-bold text-[#590907] border border-[#A5A79B]"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOpenHowItWorks(true)}
+              className="rounded-md border border-[#E8D2B5]/60 bg-white/10 px-2.5 py-1 text-xs font-semibold text-[#E8D2B5] hover:bg-white/20"
             >
-              <option value="MANAGER">Manager</option>
-              <option value="POD_LEAD">Pod Lead</option>
-              <option value="AGENT">Agent (View Only)</option>
-            </select>
-          </label>
+              How this works
+            </button>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#E8D2B5]">
+              <span>Signed in as</span>
+              <select
+                aria-label="Active role"
+                value={state.role}
+                onChange={(e) => dispatch({ type: 'SET_ROLE', role: e.target.value })}
+                className="rounded-md bg-[#E8D2B5] px-2.5 py-1 text-xs font-bold text-[#590907] border border-[#A5A79B]"
+              >
+                <option value="MANAGER">Manager</option>
+                <option value="POD_LEAD">Team Lead</option>
+                <option value="AGENT">Team Member (View Only)</option>
+              </select>
+            </label>
+          </div>
         </div>
       </header>
 
@@ -83,6 +94,7 @@ function AppShell() {
           <Route path="/audit" element={<Audit />} />
         </Routes>
       </main>
+      <HowItWorksModal open={openHowItWorks} onClose={() => setOpenHowItWorks(false)} />
       <ToastContainer />
     </div>
   );

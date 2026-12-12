@@ -7,7 +7,7 @@ import EntityForm from './EntityForm.jsx';
 import EntityTable from './EntityTable.jsx';
 import { useResourceMutation } from '../../api/masterHooks.js';
 import { useRosterContext } from '../../state/RosterContext.jsx';
-import { WEEKDAY_NAMES } from '../../utils/dateHelpers.js';
+import { WEEKDAY_NAMES, formatPlainDate } from '../../utils/dateHelpers.js';
 
 const overrideSchema = z.object({
   process_id: z.coerce.number().int().positive(),
@@ -98,10 +98,14 @@ export default function CalendarProfileEditor({ profiles, overrides, processes }
           columns={[
             {
               key: 'process_id',
-              label: 'Process',
+              label: 'Client work type',
               render: (r) => procMap[r.process_id]?.name || r.process_id,
             },
-            { key: 'date', label: 'Date' },
+            {
+              key: 'date',
+              label: 'Date',
+              render: (r) => formatPlainDate(r.date),
+            },
             {
               key: 'is_operating',
               label: 'Status',
@@ -195,7 +199,7 @@ export default function CalendarProfileEditor({ profiles, overrides, processes }
           fields={[
             {
               name: 'process_id',
-              label: 'Process',
+              label: 'Client work type',
               type: 'select',
               options: processes.map((p) => ({ value: p.id, label: p.name })),
             },
