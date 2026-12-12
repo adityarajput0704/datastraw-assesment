@@ -173,6 +173,51 @@ def solve_roster(
         limit = emp.max_backup_concurrency if emp.max_backup_concurrency is not None else max_backup_global
         model.Add(sum(cvars) <= limit)
 
+    # C2b: Client-level floater coverage cover[f, c, d]
+    # A floater covers ALL open work types of one client c on day d (if skilled for all).
+    floater_client_vars: dict[tuple[int, int, dt.date], cp_model.IntVar] = {}
+    open_procs_by_brand_date: dict[tuple[int, dt.date], list[Any]] = {}
+    for proc in snapshot.processes.values():
+        if not proc.active:
+            continue
+        for d in snapshot.dates:
+            if required(snapshot, proc, d) > 0:
+                open_procs_by_brand_date.setdefault((proc.brand_id, d), []).append(proc)
+
+    for d in snapshot.dates:
+        for emp in snapshot.employees.values():
+            if not emp.active or emp.role != "FLOATER" or not is_employed(emp, d):
+                continue
+            cls = classifications[(emp.id, d)]
+            if cls.status is None:
+                continue
+            w_var_or_const = work_expr(emp.id, d)
+            if isinstance(w_var_or_const, int) and w_var_or_const == 0:
+                continue
+            if (emp.id, d) in frozen_cells:
+                continue
+
+            day_fl_vars: list[cp_model.IntVar] = []
+            for brand_id, b_procs in open_procs_by_brand_date.items():
+                if brand_id[1] != d:
+                    continue
+                bid = brand_id[0]
+                if not all((not emp.skills) or (p.process_type_code in emp.skills) for p in b_procs):
+                    continue
+                fcvar = model.NewBoolVar(f"fl_{emp.id}_{bid}_{d.isoformat()}")
+                floater_client_vars[(emp.id, bid, d)] = fcvar
+                day_fl_vars.append(fcvar)
+                if not isinstance(w_var_or_const, int):
+                    model.Add(fcvar <= w_var_or_const)
+                for p in b_procs:
+                    covers_by_proc_date.setdefault((p.id, d), []).append(fcvar)
+                brand = snapshot.brands.get(bid)
+                same_pod = brand is not None and emp.pod_id == brand.pod_id
+                objective_terms.append((15 if same_pod else 25) * fcvar)
+            if day_fl_vars:
+                existing_cov_vars = covers_by_emp_date.get((emp.id, d), [])
+                model.Add(sum(day_fl_vars) + sum(existing_cov_vars) <= 1)
+
     # C3: Coverage for every open process p and date d
     missing_vars: dict[tuple[int, dt.date], cp_model.IntVar] = {}
     for proc in snapshot.processes.values():
@@ -373,6 +418,37 @@ def solve_roster(
             if cur < req or (emp_id, d) in frozen_cells:
                 kept_cov.append(CoverageCellData(date=d, employee_id=emp_id, process_id=proc_id))
                 proc_day_supply[(proc_id, d)] = cur + 1
+
+    # Decode client-level floater coverage
+    kept_cov_set = {(c.employee_id, c.process_id, c.date) for c in kept_cov}
+    for (emp_id, bid, d), fcvar in sorted(floater_client_vars.items(), key=lambda x: (x[0][2], x[0][0], x[0][1])):
+        if solver.Value(fcvar) != 1:
+            continue
+        b_procs = open_procs_by_brand_date.get((bid, d), [])
+        # Only keep if at least one process of this client still needs staff
+        if not any(proc_day_supply.get((p.id, d), 0) < required(snapshot, p, d) for p in b_procs):
+            continue
+        covered_codes: list[str] = []
+        for p in b_procs:
+            if (emp_id, p.id, d) not in kept_cov_set:
+                kept_cov.append(CoverageCellData(date=d, employee_id=emp_id, process_id=p.id))
+                kept_cov_set.add((emp_id, p.id, d))
+                proc_day_supply[(p.id, d)] = proc_day_supply.get((p.id, d), 0) + 1
+            covered_codes.append(p.process_type_code)
+        brand = snapshot.brands.get(bid)
+        brand_name = brand.name if brand else f"Client {bid}"
+        ent = out_entries.get((emp_id, d))
+        if ent is not None and not ent.locked:
+            note_str = f"Covering {brand_name} ({', '.join(covered_codes)})"
+            out_entries[(emp_id, d)] = EntryData(
+                employee_id=ent.employee_id,
+                date=ent.date,
+                status=ent.status,
+                locked=ent.locked,
+                call_in=ent.call_in,
+                source=ent.source,
+                note=note_str,
+            )
 
     out_coverage = kept_cov
 

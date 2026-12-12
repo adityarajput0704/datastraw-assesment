@@ -586,9 +586,6 @@ export default function Setup() {
                 <option value="PROTECT_REST">
                   Keep the weekly off and show a gap (recommended)
                 </option>
-                <option value="COVERAGE_FIRST">
-                  Cancel the weekly off to cover the client
-                </option>
               </select>
             </label>
 
