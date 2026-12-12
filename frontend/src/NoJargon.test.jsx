@@ -250,7 +250,7 @@ describe('Ground rule 2: No developer jargon or ISO dates in rendered screen tex
     };
 
     await waitFor(() => {
-      expect(screen.getByText('Check the inputs')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Needs your decision' })).toBeInTheDocument();
     });
     checkNoBannedText('Home');
 

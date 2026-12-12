@@ -34,6 +34,8 @@ class LeaveStatus(str, enum.Enum):
 
 class PlanStatus(str, enum.Enum):
     DRAFT = "DRAFT"
+    REVIEW = "REVIEW"
+    READY = "READY"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
 

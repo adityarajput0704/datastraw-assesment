@@ -320,3 +320,57 @@ export function useAuditLogs(planId) {
     queryFn: () => apiFetch(`/audit${qs}`),
   });
 }
+
+export function useInbox(month, enabled = true) {
+  return useQuery({
+    queryKey: ['inbox', month],
+    queryFn: () => apiFetch(`/inbox?month=${encodeURIComponent(month)}`),
+    enabled: Boolean(month) && enabled,
+  });
+}
+
+export function useInboxDecide() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) =>
+      apiFetch('/inbox/decide', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['inbox'] });
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['roster'] });
+      qc.invalidateQueries({ queryKey: ['coverage'] });
+      qc.invalidateQueries({ queryKey: ['issues'] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues'] });
+      qc.invalidateQueries({ queryKey: ['leaves'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
+    },
+  });
+}
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => apiFetch('/notifications'),
+    refetchInterval: 30000,
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (notificationIds = null) =>
+      apiFetch('/notifications/read', {
+        method: 'POST',
+        body: JSON.stringify({ notification_ids: notificationIds }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['inbox'] });
+    },
+  });
+}

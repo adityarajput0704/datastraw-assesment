@@ -103,11 +103,21 @@ def daily_autopilot_tick(db: Session | None = None, today_override: dt.date | No
         )
         summary["pending_leaves"] = pending_count
         if pending_count > 0:
+            from app.services.inbox_service import create_notification
+
+            msg = f"Reminder: {pending_count} leave request(s) waiting for approval."
             write_audit(
                 session,
                 "SYSTEM",
                 "scheduler.reminder",
-                {"summary": f"Reminder: {pending_count} leave request(s) waiting for approval."},
+                {"summary": msg},
+            )
+            create_notification(
+                session,
+                recipient_role="OPS_MANAGER",
+                title="Leave requests waiting",
+                message=msg,
+                action_url="/leaves",
             )
         session.commit()
         return summary

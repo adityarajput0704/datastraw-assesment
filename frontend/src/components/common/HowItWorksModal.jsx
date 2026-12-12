@@ -25,6 +25,28 @@ const GLOSSARY = [
   { term: 'Problem', desc: 'A missing client shift or team setup gap that needs fixing or a reason before publishing.' },
 ];
 
+export function PageHelp({ title, text }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <span className="relative inline-block">
+      <button
+        type="button"
+        aria-label={title || 'Page help'}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#A5A79B] bg-white text-xs font-bold text-[#590907] hover:bg-[#E8D2B5]/40"
+      >
+        ?
+      </button>
+      {open && (
+        <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-[#A5A79B] bg-white p-3 text-xs text-[#2A1A19] shadow-lg">
+          <div className="font-bold text-[#590907]">{title}</div>
+          <p className="mt-1 text-[#2A1A19]/80">{text}</p>
+        </div>
+      )}
+    </span>
+  );
+}
+
 export default function HowItWorksModal({ open, onClose }) {
   return (
     <Modal open={open} title="How Smart Roster works" onClose={onClose}>

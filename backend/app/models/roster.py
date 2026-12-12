@@ -151,3 +151,34 @@ class SolverJob(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    recipient_role: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    pod_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("pods.id", ondelete="CASCADE"), nullable=True)
+    employee_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    action_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class PodApproval(Base):
+    __tablename__ = "pod_approvals"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "pod_id", name="uq_pod_approval_plan_pod"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("roster_plans.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    pod_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pods.id", ondelete="CASCADE"), nullable=False
+    )
+    approved_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    approved_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)

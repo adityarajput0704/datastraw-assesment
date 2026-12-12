@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
@@ -13,49 +14,83 @@ vi.mock('../api/planHooks.js', () => ({
       month: '2026-12',
       current_month: '2026-12',
       is_past_month: false,
-      staff_count: 36,
-      pod_count: 4,
-      brand_count: 30,
-      process_count: 62,
-      pending_leaves_count: 1,
       active_plan: {
         id: 2,
         month: '2026-12',
         name: 'December 2026 Draft v1',
         version: 1,
         status: 'DRAFT',
-        is_stale: false,
-        open_blocker_count: 12,
       },
       coverage_pct: 96.4,
       required_shifts: 1718,
       covered_shifts: 1656,
-      setup_problems_count: 1,
-      schedule_problems_count: 6,
-      problem_groups: [
+    },
+  }),
+  useInbox: () => ({
+    isLoading: false,
+    data: {
+      month: '2026-12',
+      plan: { id: 2, name: 'December 2026 Draft v1', status: 'DRAFT', version: 1 },
+      total_decisions_waiting: 2,
+      unread_count: 1,
+      top_decisions: [
         {
-          group_id: 'PROCESS_UNSTAFFED:20:UNSTAFFED',
-          kind: 'SETUP',
-          severity: 'BLOCKER',
-          title: 'Crestline ACC has nobody assigned (25 days)',
-          explanation: 'Nobody is assigned to Crestline ACC on Tue 1 Dec (+24 more).',
+          id: 'leave-1',
+          kind: 'leave',
+          leave_id: 1,
+          employee_id: 2,
+          title: 'Aarav requested leave (Mon 14 Dec to Wed 16 Dec)',
+          summary: 'Approving this leaves Glowbar with nobody on 3 days.',
+          badge: 'Creates a gap: suggested cover Isha',
+          recommended_label: 'Approve and cover with Isha',
+          recommended_action: 'approve_and_cover',
+          other_options: [{ label: 'Reject request', action: 'reject' }],
         },
         {
-          group_id: 'COVERAGE_GAP:5:WEEKLY_OFF',
-          kind: 'SCHEDULE',
-          severity: 'BLOCKER',
+          id: 'issue-skyline',
+          kind: 'issue_group',
+          plan_id: 2,
+          issue_ids: [10],
+          representative_issue_id: 10,
           title: 'Skyline CS has nobody working on 3 days',
-          explanation: 'Aditya is on weekly off on Tue 1 Dec, Mon 7 Dec and Mon 14 Dec.',
+          summary: 'Aditya is on weekly off on Tue 1 Dec, Mon 7 Dec and Mon 14 Dec.',
+          badge: 'Needs judgement',
+          recommended_label: 'Ask Isha to cover',
+          recommended_action: 'apply_suggestion',
+          recommended_suggestion_id: 's1',
+          other_options: [],
+        },
+      ],
+      waiting_for_approval: [
+        {
+          id: 'leave-1',
+          title: 'Aarav requested leave (Mon 14 Dec to Wed 16 Dec)',
+          badge: 'Creates a gap: suggested cover Isha',
+        },
+      ],
+      needs_judgement: [
+        {
+          id: 'issue-skyline',
+          title: 'Skyline CS has nobody working on 3 days',
+          summary: 'Aditya is on weekly off on Tue 1 Dec, Mon 7 Dec and Mon 14 Dec.',
+        },
+      ],
+      done_for_you: [
+        {
+          id: 'auto-1',
+          summary: 'Auto: Isha now covers Glowbar on Mon 14 Dec.',
         },
       ],
     },
   }),
+  useInboxDecide: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGeneratePlan: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useJobStatus: () => ({ data: null }),
+  usePublishPlan: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-describe('Home guided checklist', () => {
-  it('renders plain-English checklist, status banner, number cards, and grouped problems', () => {
+describe('Needs your decision Approvals Inbox', () => {
+  it('renders top decisions, three inbox sections, See other options, and publish button', async () => {
     const queryClient = new QueryClient();
     render(
       <QueryClientProvider client={queryClient}>
@@ -67,32 +102,24 @@ describe('Home guided checklist', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole('heading', { name: /December 2026 roster/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Follow the 3 steps below\. The system builds the schedule\./i),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Needs your decision' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Draft ready\. 7 problems stop you from publishing\./i,
+      /2 decisions waiting before December 2026 can be published\./i,
     );
 
-    expect(screen.getByText('Check the inputs')).toBeInTheDocument();
-    expect(screen.getByText('Build the schedule')).toBeInTheDocument();
-    expect(screen.getByText('Fix problems and publish')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Fix setup' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open schedule' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Fix problems (7)' })).toBeInTheDocument();
+    expect(screen.getByText('Waiting for approval (1)')).toBeInTheDocument();
+    expect(screen.getByText('Needs your judgement (1)')).toBeInTheDocument();
+    expect(screen.getByText('Done for you (1)')).toBeInTheDocument();
+    expect(screen.getByText('Auto: Isha now covers Glowbar on Mon 14 Dec.')).toBeInTheDocument();
 
-    expect(screen.getByText('Team: 36 people, 30 clients')).toBeInTheDocument();
-    expect(screen.getByText('Clients covered: 96.4%')).toBeInTheDocument();
-    expect(
-      screen.getByText('Clients have someone working on 1656 of 1718 needed days'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Leave requests waiting: 1')).toBeInTheDocument();
-    expect(screen.getByText('Problems: 7 (block publishing)')).toBeInTheDocument();
+    const publishBtn = screen.getByRole('button', { name: 'Approve and publish' });
+    expect(publishBtn).toBeDisabled();
+    expect(publishBtn).toHaveAttribute(
+      'title',
+      'Cannot publish yet: 2 decisions waiting',
+    );
 
-    expect(screen.getByText('What needs your attention')).toBeInTheDocument();
-    expect(screen.getByText('Crestline ACC has nobody assigned (25 days)')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Fix' })).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'See all problems' })).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: 'See other options' })[0]);
+    expect(screen.getByRole('button', { name: 'Reject request' })).toBeInTheDocument();
   });
 });
