@@ -86,6 +86,7 @@ vi.mock('../api/planHooks.js', () => ({
   useInboxDecide: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGeneratePlan: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useJobStatus: () => ({ data: null }),
+  usePlanSummary: () => ({ data: null }),
   usePublishPlan: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 

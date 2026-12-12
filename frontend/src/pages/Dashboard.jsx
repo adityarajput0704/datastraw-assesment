@@ -6,6 +6,7 @@ import {
   useInbox,
   useInboxDecide,
   useJobStatus,
+  usePlanSummary,
   usePublishPlan,
 } from '../api/planHooks.js';
 import { PageHelp } from '../components/common/HowItWorksModal.jsx';
@@ -185,6 +186,7 @@ export default function Dashboard() {
   const { data: job } = useJobStatus(jobId);
 
   const plan = inbox?.plan || dash?.active_plan;
+  const { data: summary } = usePlanSummary(plan?.id);
   const publishMut = usePublishPlan(plan?.id);
 
   const isOpsManager = state.role === 'OPS_MANAGER';
@@ -242,14 +244,18 @@ export default function Dashboard() {
     }
   };
 
-  const canPublish = isOpsManager && Boolean(plan) && plan.status !== 'PUBLISHED' && totalWaiting === 0;
+  const uncoveredDays = summary?.unaccepted_uncovered_client_days ?? 0;
+  const isReadyToPublish = summary ? Boolean(summary.ready_to_publish) : totalWaiting === 0;
+  const canPublish = isOpsManager && Boolean(plan) && plan.status !== 'PUBLISHED' && isReadyToPublish && totalWaiting === 0;
   const publishTooltip = !isOpsManager
     ? 'Only the Operations Manager can publish.'
     : !plan
       ? 'Build a draft first.'
-      : totalWaiting > 0
-        ? `Cannot publish yet: ${totalWaiting} decisions waiting`
-        : 'Make this schedule official';
+      : uncoveredDays > 0
+        ? `Cannot publish yet: ${uncoveredDays} uncovered client-days remain`
+        : totalWaiting > 0
+          ? `Cannot publish yet: ${totalWaiting} decisions waiting`
+          : 'Make this schedule official';
 
   return (
     <div className="space-y-6">
@@ -309,7 +315,7 @@ export default function Dashboard() {
       <div
         role="status"
         className={`rounded-xl border p-4 text-sm ${
-          totalWaiting === 0 && plan
+          isReadyToPublish && totalWaiting === 0 && plan
             ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
             : plan
               ? 'border-amber-300 bg-amber-50 text-amber-950'
@@ -319,14 +325,18 @@ export default function Dashboard() {
         <div className="font-bold">
           {!plan
             ? `No draft exists for ${monthLabel} yet.`
-            : totalWaiting === 0
-              ? `Everything is covered for ${monthLabel}. Ready to publish.`
-              : `${totalWaiting} decision${totalWaiting === 1 ? '' : 's'} waiting before ${monthLabel} can be published.`}
+            : uncoveredDays > 0
+              ? `${uncoveredDays} uncovered client-day${uncoveredDays === 1 ? '' : 's'} stop ${monthLabel} from being published.`
+              : totalWaiting === 0 && isReadyToPublish
+                ? `Everything is covered for ${monthLabel}. Ready to publish.`
+                : `${totalWaiting} decision${totalWaiting === 1 ? '' : 's'} waiting before ${monthLabel} can be published.`}
         </div>
         <div className="mt-1 text-xs opacity-90">
-          {dash
-            ? `${dash.covered_shifts} of ${dash.required_shifts} needed client shifts covered (${dash.coverage_pct}%).`
-            : 'Open Schedule to view day-by-day shifts.'}
+          {summary
+            ? `${summary.covered_client_days} of ${summary.required_client_days} needed client shifts covered (${summary.coverage_pct}%). ${summary.unit_explanation}`
+            : dash
+              ? `${dash.covered_shifts} of ${dash.required_shifts} needed client shifts covered (${dash.coverage_pct}%).`
+              : 'Open Schedule to view day-by-day shifts.'}
         </div>
       </div>
 

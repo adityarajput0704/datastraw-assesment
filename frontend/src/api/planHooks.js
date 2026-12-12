@@ -321,6 +321,14 @@ export function useAuditLogs(planId) {
   });
 }
 
+export function usePlanSummary(planId) {
+  return useQuery({
+    queryKey: ['plan-summary', planId],
+    queryFn: () => apiFetch(`/plans/${planId}/summary`),
+    enabled: Boolean(planId),
+  });
+}
+
 export function useInbox(month, enabled = true) {
   return useQuery({
     queryKey: ['inbox', month],

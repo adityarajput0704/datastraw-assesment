@@ -189,6 +189,21 @@ def approve_plan_pod(
     return approve_pod_roster(db, plan, pod_id, ctx)
 
 
+@router.get("/plans/{plan_id}/summary")
+def get_plan_summary(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    require_not_team_member(ctx, "Team members cannot view plan summary.")
+    plan = db.get(RosterPlan, plan_id)
+    if not plan:
+        raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
+    from app.services.summary_service import compute_plan_summary
+
+    return compute_plan_summary(db, plan)
+
+
 @router.get("/plans/{plan_id}/approvals")
 def list_plan_approvals(
     plan_id: int,
