@@ -353,9 +353,12 @@ def solve_roster(
     stage1_status = solver.StatusName(status_code)
     stage1_obj = solver.ObjectiveValue()
     stage1_bound = solver.BestObjectiveBound()
+    stage1_missing_total = sum(solver.Value(v) for v in missing_vars.values())
 
-    # Stage 2: freeze Stage 1 coverage/rest result, optimize preferences, fairness, floater switches
+    # Stage 2: freeze Stage 1 uncovered count and coverage/rest result, optimize preferences/fairness
     if objective_terms and stage1_terms:
+        if missing_vars:
+            model.Add(sum(missing_vars.values()) <= stage1_missing_total)
         model.Add(sum(stage1_terms) <= int(round(stage1_obj)))
         for var in work_vars.values():
             model.AddHint(var, solver.Value(var))
@@ -476,6 +479,7 @@ def solve_roster(
         "stage1_status": stage1_status,
         "stage1_objective": stage1_obj,
         "stage1_best_bound": stage1_bound,
+        "stage1_missing_total": stage1_missing_total,
         "objective_value": solver.ObjectiveValue(),
         "solve_time_ms": elapsed_ms,
         "seed": seed,
