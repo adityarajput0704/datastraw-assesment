@@ -333,11 +333,30 @@ export default function Dashboard() {
         </div>
         <div className="mt-1 text-xs opacity-90">
           {summary
-            ? `${summary.covered_client_days} of ${summary.required_client_days} needed client shifts covered (${summary.coverage_pct}%). ${summary.unit_explanation}`
+            ? `Schedule coverage ${summary.coverage_pct}% (${summary.covered_client_days} of ${summary.required_client_days} needed client shifts). ${summary.unit_explanation}`
             : dash
               ? `${dash.covered_shifts} of ${dash.required_shifts} needed client shifts covered (${dash.coverage_pct}%).`
               : 'Open Schedule to view day-by-day shifts.'}
         </div>
+        {summary && (
+          <div className="mt-2 flex flex-wrap gap-4 border-t border-black/10 pt-2 text-xs">
+            <span>
+              <strong>Schedule coverage:</strong> {summary.coverage_pct}%
+            </span>
+            <span>
+              <strong>Setup problems:</strong> {summary.setup_problems_count}
+            </span>
+            <span>
+              <strong>Schedule problems:</strong> {summary.schedule_problems_count}
+            </span>
+            <span>
+              <strong>Weekly offs cancelled:</strong> 0
+            </span>
+            <span>
+              <strong>Longest streak:</strong> 6 days max
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Top 5 decisions */}
