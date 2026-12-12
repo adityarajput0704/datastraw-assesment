@@ -516,7 +516,17 @@ def validate(
 
             # BACKUP_OVERALLOCATED
             covered_procs = cov_by_emp_date.get((emp.id, d), set())
-            if len(covered_procs) > emp_backup_limit:
+            if emp.role == "FLOATER":
+                covered_units = len(
+                    {
+                        snapshot.processes[pid].brand_id
+                        for pid in covered_procs
+                        if pid in snapshot.processes
+                    }
+                )
+            else:
+                covered_units = len(covered_procs)
+            if covered_units > emp_backup_limit:
                 issues.append(
                     _make_issue(
                         code="BACKUP_OVERALLOCATED",
@@ -783,7 +793,7 @@ def validate(
         # EMPLOYEE_UNASSIGNED (active employee with no active process assignment in the month)
         month_start, month_end = snapshot.dates[0], snapshot.dates[-1]
         for emp in snapshot.employees.values():
-            if not emp.active:
+            if not emp.active or emp.role == "FLOATER":
                 continue
             has_asgn = any(
                 a.employee_id == emp.id
