@@ -76,6 +76,7 @@ def solve_roster(
         streak_over_cost = 5_000_000
 
     model = cp_model.CpModel()
+    stage1_terms: list[Any] = []
     objective_terms: list[Any] = []
 
     # Decision variables: work_vars[(e, d)] for FREE non-frozen cells
@@ -236,12 +237,12 @@ def solve_roster(
                 + covers_by_proc_date.get((proc.id, d), [])
             )
             model.Add(sum(supply_terms) + mvar >= req)
-            objective_terms.append((missing_base_cost * prio_factor + tie_bonus) * mvar)
+            stage1_terms.append((missing_base_cost * prio_factor + tie_bonus) * mvar)
             # Small convex preference to reduce deeper shortfalls first (Rule R7)
             if req >= 2:
                 extra_gap = model.NewIntVar(0, req - 1, f"miss2_{proc.id}_{d.isoformat()}")
                 model.Add(extra_gap >= mvar - 1)
-                objective_terms.append(500 * extra_gap)
+                stage1_terms.append(500 * extra_gap)
 
     # C4: Weekly off for every employee e and week w
     rest_short_vars: dict[tuple[int, dt.date], cp_model.IntVar] = {}
@@ -268,7 +269,7 @@ def solve_roster(
             )
             rest_short_vars[(emp_id, wk_start)] = rshort
             model.Add(sum(off_terms) + rshort >= wk_req.weekly_offs_needed)
-            objective_terms.append(rest_short_cost * rshort)
+            stage1_terms.append(rest_short_cost * rshort)
 
         # Penalize extra voluntary off days beyond needed (cost 50)
         extra_off = model.NewIntVar(
@@ -305,7 +306,7 @@ def solve_roster(
             if has_free_var or sum(t for t in win_terms if isinstance(t, int)) > k_limit:
                 sover = model.NewIntVar(0, win_len, f"streak_{emp.id}_{end_d.isoformat()}")
                 model.Add(sum(win_terms) <= k_limit + sover)
-                objective_terms.append(streak_over_cost * sover)
+                stage1_terms.append(streak_over_cost * sover)
 
     # Fairness: weekend work spread within each (pod_id, role)
     weekend_dates = [d for d in snapshot.dates if d.weekday() in (5, 6)]
@@ -332,23 +333,41 @@ def solve_roster(
                 model.Add(wk_expr >= min_w)
             objective_terms.append(5 * (max_w - min_w))
 
-    model.Minimize(sum(objective_terms))
+    # Stage 1: minimize uncovered client-days + rest violations only
+    model.Minimize(sum(stage1_terms) if stage1_terms else 0)
 
     solver = cp_model.CpSolver()
     solver.parameters.random_seed = seed
     solver.parameters.num_search_workers = workers
     if workers == 1:
         solver.parameters.interleave_search = True
-    solver.parameters.max_time_in_seconds = time_limit
+    solver.parameters.max_time_in_seconds = max(time_limit, 60.0) if not minimize_changes else time_limit
     solver.parameters.relative_gap_limit = 0.0
 
     status_code = solver.Solve(model)
-    elapsed_ms = int((time.monotonic() - t0) * 1000)
-
     if status_code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise SolverFailedError(
             f"CP-SAT solver did not return a feasible roster (status={solver.StatusName(status_code)})"
         )
+
+    stage1_status = solver.StatusName(status_code)
+    stage1_obj = solver.ObjectiveValue()
+    stage1_bound = solver.BestObjectiveBound()
+
+    # Stage 2: freeze Stage 1 coverage/rest result, optimize preferences, fairness, floater switches
+    if objective_terms and stage1_terms:
+        model.Add(sum(stage1_terms) <= int(round(stage1_obj)))
+        for var in work_vars.values():
+            model.AddHint(var, solver.Value(var))
+        for var in floater_client_vars.values():
+            model.AddHint(var, solver.Value(var))
+        model.Minimize(sum(objective_terms))
+        solver.parameters.max_time_in_seconds = 10.0
+        s2_code = solver.Solve(model)
+        if s2_code in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            status_code = s2_code
+
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
 
     # Decode entries and coverage
     out_entries: dict[tuple[int, dt.date], EntryData] = {}
@@ -453,7 +472,10 @@ def solve_roster(
     out_coverage = kept_cov
 
     stats = {
-        "status": solver.StatusName(status_code),
+        "status": stage1_status,
+        "stage1_status": stage1_status,
+        "stage1_objective": stage1_obj,
+        "stage1_best_bound": stage1_bound,
         "objective_value": solver.ObjectiveValue(),
         "solve_time_ms": elapsed_ms,
         "seed": seed,
