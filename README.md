@@ -9,7 +9,11 @@ A plain-language workforce roster management system for building, reviewing, fix
 
 ## Approach Note
 
-The system separates what a client needs (operating calendar and minimum daily staffing per work type) from what an employee does (a daily working or off entry), and builds schedules using an OR-Tools CP-SAT model that treats fixed facts, rest rules, client coverage, and preferences as strict priority tiers. An automatic backup pass fills any remaining gaps that eligible working backups can safely cover, and an independent `ValidationEngine` recomputes coverage from scratch, splits problems into **Setup** vs **Schedule**, groups them by root cause in plain English, and gates publishing until every blocker is fixed or left as is with a written reason.
+The system separates what a client needs (operating calendar and minimum daily staffing per work type) from what an employee does (a daily working or off entry), and builds schedules using a **two-stage OR-Tools CP-SAT solver**:
+- **Stage 1** minimizes uncovered client-days and rest violations (`weekly_offs_cancelled = 0`, `max_consecutive_days <= 6`) to `OPTIMAL`, planning weekly offs jointly with client-level floater relief (`cover[f, c, d]` covering all open work types of a client on a day).
+- **Stage 2** freezes Stage 1's optimal uncovered count and optimizes preferences, fairness, and fewer floater switches.
+
+A single pure coverage module ([coverage.py](backend/app/engines/coverage.py)) powers the solver, `ValidationEngine`, `GET /plans/{id}/summary`, and `python -m app.report`. Plans are classified as `COMPLETE`, `CONDITIONAL` (waiting on setup approvals such as unassigned work types or leavers), or `NEEDS_CAPACITY`, and publishing is gated on the server until every blocker and setup proposal is resolved or accepted with a written reason.
 
 ---
 
@@ -52,10 +56,13 @@ npm run dev
 
 ### Running Tests
 ```bash
-# Backend (36 pytest unit, engine, scenario, and API tests)
+# Backend (pytest unit, engine, invariant, 200-dataset fuzzing, role, and API tests)
 cd backend && .venv/bin/pytest -v
 
-# Frontend (15 Vitest tests including Ground Rule 2 No-Jargon verification + production build)
+# Proof report (coverage, causes, rest rules, floater usage)
+cd backend && .venv/bin/python -m app.report --month 2027-01 --seed 42
+
+# Frontend (16 Vitest tests including Ground Rule 2 No-Jargon verification + production build)
 cd frontend && npm test && npm run build
 ```
 
@@ -98,9 +105,10 @@ Walk through the seeded **December 2026** roster from **Home** using only UI but
 - **Past vs. current/future months:** Months before `2026-12` (e.g., `2026-11`) are read-only historical archives; new schedules can be built and customized from `2026-12` onward.
 - **Whole-day rostering:** One `WORK` entry represents a full working day; `shift_start`/`shift_end` on assignments detect cross-client overlaps (`OVERLAPPING_SHIFT`).
 - **Previous-month carry-in:** Consecutive-day streak checks at the start of a month inspect the latest `PUBLISHED` roster of the previous month; if none exists, employees start rested and `CARRY_IN_MISSING` (`INFO`) is emitted.
-- **Role guard:** Version 1 uses a lightweight `X-Role` header (`MANAGER`, `POD_LEAD`) selectable from **Signed in as** in the header.
+- **Role guard:** Uses `X-Role` (`OPS_MANAGER`, `POD_LEAD`, `TEAM_MEMBER`), `X-Employee-Id`, and `X-Pod-Id` headers selectable from **Viewing as** in the header, enforced on every backend route and disabled with tooltips in the UI.
 - **Partial-week weekly offs:** Cut weeks require `round(weekly_offs * counted_days / 7)` offs (`4 -> 1`, `3 -> 0` for `weekly_offs = 1`).
-- **Deterministic solver:** Single-worker OR-Tools CP-SAT with fixed seed (`42`), optimal gap limit `0.0`, followed by pure `auto_cover_gaps` post-pass using `SuggestionEngine` ranking.
+- **Deterministic two-stage solver:** Single-worker OR-Tools CP-SAT with fixed seed (`42`), Stage 1 coverage/rest to `OPTIMAL` (gap limit `0.0`), Stage 2 freezing Stage 1's uncovered count while optimizing preferences and fairness.
+- **Never cancel weekly offs:** `PROTECT_REST` is enforced; working a 7th day or cancelling a weekly off is never used as an automatic fix.
 
 ---
 
@@ -110,7 +118,7 @@ Walk through the seeded **December 2026** roster from **Home** using only UI but
 Brands (clients) own processes (`Brand 1---* Process`). Each process carries its own `CalendarProfile` (operating weekdays and holiday observance), `CalendarOverride` rows (special openings/closures), and `CoverageRule` rows (minimum staff by default, weekday, or specific date). Employees belong to a `Pod` (team, `Pod 1---* Employee`, with an optional `lead_employee_id`), hold a `role` (`AGENT`, `LEAD`, `FLOATER`), and connect to processes via `Assignment` records (`PRIMARY` / Main, `SHARED`, or `BACKUP`, with optional `allocation_pct`, `shift_start`/`shift_end`, and effective `start_date`/`end_date`). A brand is never directly tied to an employee; the relationship is derived through its processes, allowing one employee to cover all processes of a brand simultaneously (`PRIMARY`), split time (`SHARED`), or serve as cross-brand backup (`BACKUP`) without special cases.
 
 ### 2. How does your system generate a roster and determine whether it satisfies the required constraints?
-A pure-Python `CalendarEngine` resolves per-process daily demand (`is_operating`, `required`) and per-employee day classification (`WORK`/`WEEKLY_OFF` free cells vs fixed `LEAVE`, `COMP_OFF`, `HOLIDAY_OFF`, `NON_OPERATING_OFF`, or locked cells). `PreflightEngine` surfaces structural setup and leave infeasibilities up front. `SolverEngine` builds an OR-Tools CP-SAT model over free cells with slack variables and tiered penalties so it always produces the best deterministic draft, followed by `auto_cover_gaps` to fill any remaining eligible backup gaps without violating rules. Afterward, an independent pure-Python `ValidationEngine` recomputes coverage and every rule from scratch against the saved entries; it is the sole authority on roster validity and gates publishing.
+A pure-Python `CalendarEngine` resolves per-process daily demand and per-employee day classification (`WORK`/`WEEKLY_OFF` free cells vs fixed `LEAVE`, `COMP_OFF`, `HOLIDAY_OFF`, `NON_OPERATING_OFF`, or locked cells). `SolverEngine` runs a two-stage OR-Tools CP-SAT model: **Stage 1** minimizes uncovered client-days and rest violations (`weekly_offs_needed`, `max_consecutive_days <= 6`) to `OPTIMAL`, planning weekly offs jointly with client-level floater relief (`cover[f, c, d]` covering all open work types of a client on a day); **Stage 2** freezes Stage 1's uncovered count and optimizes preferences, fairness, and fewer floater switches. Afterward, an independent pure-Python `ValidationEngine` using the single `coverage.py` module (`required`, `supply`, `uncovered`) recomputes all rules from scratch; it is the sole authority on roster validity and gates publishing via `GET /plans/{id}/summary` (`COMPLETE`, `CONDITIONAL`, or `NEEDS_CAPACITY`).
 
 ### 3. How did you handle the difference between single-resource brands and brands with multiple employees?
 Both use the exact same domain model and solver pipeline. A single-resource brand simply has every process assigned `PRIMARY` to the same employee: when that employee works, they count as 1 toward every one of their `PRIMARY` processes simultaneously; when they are off, all of those processes lose coverage together. `PreflightEngine` flags 365-day single-resource processes (`SPOF_RISK`), and under `PROTECT_REST` the solver respects their weekly off and surfaces a `COVERAGE_GAP` unless a `BACKUP` covers it. Multi-employee brands share processes (`PRIMARY` or `SHARED`) and rely on `CoverageRule` minimums (e.g., Monday minimum 2) so the solver staggers weekly offs without dropping below required staffing.
@@ -119,22 +127,22 @@ Both use the exact same domain model and solver pipeline. A single-resource bran
 `ValidationEngine` opens a `COVERAGE_GAP` (or `UNAVOIDABLE_GAP` / `PROCESS_UNSTAFFED` for joiners/leavers) for each affected process on that date, grouped by shared root cause in the API and UI. Each group explains **what** is wrong, **why** (e.g., sole employee on weekly off, approved leave, or past last working day), and ranked **options** computed by `SuggestionEngine`: assigning a skilled `BACKUP` (`USE_BACKUP`), borrowing a team peer (`BORROW_FROM_POD`), calling in an employee with comp-off (`CALL_IN_WITH_COMP_OFF`), swapping a weekly off (`SWAP_WEEKLY_OFF`), proposing alternative leave dates (`MOVE_LEAVE`), or leaving it as is with a written reason (`ACCEPT_RISK`). Publishing remains blocked until every blocker is fixed or explained.
 
 ### 5. How does your system handle conflicting requirements or insufficient staffing?
-Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules, (3) Client coverage, (4) Soft goals. By default (`rest_vs_coverage = PROTECT_REST`), rest rules sit above client coverage so the solver never hides understaffing by silently cancelling an employee's weekly off; instead it yields a `COVERAGE_GAP` blocker for manager review. Switching `rest_vs_coverage` to `COVERAGE_FIRST` swaps Levels 2 and 3 so coverage wins and missing rest is surfaced as `WEEKLY_OFF_MISSING` or `MAX_CONSECUTIVE_EXCEEDED`. Preferences and weekend fairness sit at Level 4 and always yield to mandatory coverage and rest rules. Slack variables guarantee the solver always returns a roster and never fails silently.
+Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules, (3) Client coverage, (4) Soft goals. Rest rules (`PROTECT_REST`) always sit above client coverage so the system never cancels an employee's weekly off or exceeds `max_consecutive_days` (6) to hide understaffing. Instead, if relief capacity or skills are insufficient, Stage 1 proves the exact shortfall (`NEEDS_CAPACITY`), `CapacityPlanner` computes weekly relief demand vs floater availability, and `ValidationEngine` emits plain-English gap cards with ranked suggestions. Preferences and weekend fairness sit at Level 4 and always yield to mandatory coverage and rest rules.
 
 ### 6. Which parts of the process did you automate, and which did you leave under human control? Why?
-- **Automated:** Calendar demand resolution, preflight feasibility checks, deterministic CP-SAT draft generation, post-solve safe backup auto-cover, independent validation and delta re-checking, stale plan detection via `input_hash`, leave impact simulation, suggestion ranking, and bounded local auto-fix diffs.
-- **Human-controlled:** Approving or rejecting leaves, manual shift overrides (automatically locked so the system preserves them), choosing which fix to apply, leaving an unavoidable gap as is with a written reason, and publishing the official schedule.
-- **Why:** Staffing trade-offs affect client commitments and employee rest, so accountability must stay with operations managers while the system handles complex constraint math and plain-English explanation.
+- **Automated:** Calendar demand resolution, preflight setup detection, deterministic two-stage CP-SAT draft generation, client-level floater relief, event-driven re-checking and bounded local repair on domain changes, daily APScheduler (`Asia/Kolkata`) next-month draft building, leave impact simulation, and suggestion ranking.
+- **Human-controlled:** Approving or rejecting leaves, approving setup proposals (`CONDITIONAL` -> `COMPLETE`), team-lead pod roster sign-off (`REVIEW` -> `READY`), manual shift overrides (auto-locked), leaving an unavoidable gap as is with a written reason, and publishing the official schedule (`OPS_MANAGER` only).
+- **Why:** Automation handles the combinatorial scheduling math and safe repairs, while managers and team leads retain accountability for people decisions, staffing changes, and client risk acceptance.
 
 ### 7. If the company doubled its team and brand count, what would you change about your solution?
-1. **Connected-component decomposition:** Partition the employee–process assignment graph into independent connected components (typically per team) and solve each component in parallel.
-2. **Distributed job queue:** Move generation/repair jobs off the web process into a dedicated worker queue (e.g., Redis + RQ/Celery) with SSE updates.
-3. **Database & caching:** Precompute/cache calendar resolution per month and run on PostgreSQL with connection pooling.
-4. **Frontend virtualization & pagination:** Add row virtualization on the Schedule grid and server pagination on History logs.
-5. **Security & governance:** Replace the `X-Role` header with JWT/SSO authentication, team-scoped permissions, and multi-step lead sign-off (`IN_REVIEW`).
+1. **Pod / connected-component decomposition:** Partition the employee–process assignment graph into independent pods/components and solve them in parallel, reserving cross-pod floaters in a fast second coordination pass.
+2. **Distributed job queue:** Move generation/repair jobs off the web process into a dedicated worker queue (e.g., Redis + RQ/Celery) with SSE progress updates.
+3. **Database & caching:** Run on PostgreSQL with connection pooling and cache monthly calendar snapshots.
+4. **Frontend virtualization & pagination:** Add row virtualization on the Schedule grid and server-side pagination on History logs.
+5. **Production SSO:** Replace the header role switcher (`X-Role`, `X-Employee-Id`, `X-Pod-Id`) with JWT/SSO authentication while keeping the same backend permission guards.
 
 ### 8. If you had one additional week to work on this, what would you improve first?
-1. **Batch multi-day fix apply:** Allow one click on a multi-day problem group to apply compatible fixes across every day in that group at once.
+1. **Virtual-floater capacity proof in UI:** Surface the CP-SAT virtual-floater minimum-staffing proof directly as one-click hiring/allocation cards whenever a month returns `NEEDS_CAPACITY`.
 2. **True intraday shift scheduling:** Promote `shift_start`/`shift_end` from overlap checks to full shift-window coverage and handover validation.
-3. **Approval & notifications:** Add team-lead review (`IN_REVIEW`), `.xlsx` export, and Slack/email alerts when leaves or team changes make a schedule stale.
-4. **Expanded scenario fuzzing:** Add property-based tests over multi-month transitions and complex partial-week joiner/leaver interactions.
+3. **External notifications & exports:** Add `.xlsx` export and Slack/email alerts alongside the in-app notification bell.
+4. **Expanded multi-month fuzzing:** Add property-based tests over multi-month transitions, rolling carry-in streaks, and complex partial-week joiner/leaver interactions.
