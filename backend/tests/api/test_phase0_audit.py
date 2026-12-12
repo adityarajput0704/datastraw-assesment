@@ -9,7 +9,6 @@ from app.models.roster import RosterPlan
 from app.seed import seed_database
 
 
-@pytest.mark.xfail(reason="Phase 0 audit: invented holidays and skill mismatches exist until Phases 6-7")
 def test_audit_no_invented_holidays_and_no_skill_mismatch(db_session):
     seed_database(db_session)
     hol_names = {h.name for h in db_session.execute(select(PublicHoliday)).scalars().all()}

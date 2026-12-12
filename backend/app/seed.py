@@ -153,8 +153,6 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         (date(2026, 10, 20), "Dussehra"),
         (date(2026, 11, 8), "Diwali"),
         (date(2026, 11, 24), "Guru Nanak Jayanti"),
-        (date(2026, 12, 9), "Winter Festival"),  # Wednesday in current demo month
-        (date(2026, 12, 20), "Solstice Day"),  # Sunday in current demo month
         (date(2026, 12, 25), "Christmas Day"),  # Friday in current demo month
         (date(2027, 1, 1), "New Year Day"),
         (date(2027, 1, 26), "Republic Day 2027"),
