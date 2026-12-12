@@ -73,7 +73,7 @@ describe('ImpactPreview, SuggestionList, and DiffViewer', () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Show Ranked Suggestions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'See fix options' }));
     await waitFor(() => {
       expect(screen.getByText('Use backup Isha')).toBeInTheDocument();
     });
@@ -105,8 +105,8 @@ describe('ImpactPreview, SuggestionList, and DiffViewer', () => {
     );
 
     expect(screen.getByText('Isha')).toBeInTheDocument();
-    expect(screen.getByText('1 cell(s) changed')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Apply Repair' }));
+    expect(screen.getByText('1 shift change(s)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply these changes' }));
     expect(onApply).toHaveBeenCalledTimes(1);
   });
 });

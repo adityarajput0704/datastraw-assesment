@@ -24,38 +24,38 @@ export default function SuggestionList({ planId, issue }) {
       <button
         type="button"
         onClick={() => setLoaded(true)}
-        className="rounded border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+        className="rounded border border-[#590907]/40 bg-[#E8D2B5]/60 px-2.5 py-1 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]"
       >
-        Show Ranked Suggestions
+        See fix options
       </button>
     );
   }
 
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-2">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-        Ranked Fixes
+    <div className="space-y-2 border-t border-[#A5A79B]/30 pt-2">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#590907]">
+        Fix options (best first)
       </div>
       {isFetching ? (
-        <div className="text-xs text-slate-400">Simulating candidates...</div>
+        <div className="text-xs text-[#2A1A19]/70">Checking available people...</div>
       ) : (
         suggestions.map((sug, idx) => (
           <div
             key={sug.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#A5A79B]/50 bg-[#F8F5F0] p-2 text-xs"
           >
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700">#{idx + 1}</span>
-                <span className="font-semibold text-slate-900">{sug.label}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[#590907]">#{idx + 1}</span>
+                <span className="font-semibold text-[#2A1A19]">{sug.label}</span>
                 <Badge color={sug.new_blockers === 0 ? 'green' : 'red'}>
-                  {sug.new_blockers} new blockers
+                  {sug.new_blockers === 0 ? 'No new gaps' : `${sug.new_blockers} new gap(s)`}
                 </Badge>
                 {sug.issues_closed > 0 && (
-                  <Badge color="blue">Closes {sug.issues_closed}</Badge>
+                  <Badge color="blue">Fixes {sug.issues_closed}</Badge>
                 )}
               </div>
-              <div className="text-slate-600">{sug.description}</div>
+              <div className="text-[#2A1A19]/75">{sug.description}</div>
               {sug.warning_labels?.length > 0 && (
                 <div className="text-amber-700">{sug.warning_labels.join(' · ')}</div>
               )}
@@ -67,8 +67,8 @@ export default function SuggestionList({ planId, issue }) {
                   type="text"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Accept reason..."
-                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  placeholder="Why is it OK to leave this?"
+                  className="rounded border border-[#A5A79B] bg-white px-2 py-1 text-xs"
                 />
                 <button
                   type="button"
@@ -80,14 +80,14 @@ export default function SuggestionList({ planId, issue }) {
                         suggestion_id: sug.id,
                         reason,
                       });
-                      pushToast('Gap accepted with reason', 'info');
+                      pushToast('Problem left as is with reason saved', 'info');
                     } catch (err) {
                       pushToast(err.message, 'error');
                     }
                   }}
-                  className="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+                  className="rounded bg-[#590907] px-2.5 py-1 text-xs font-medium text-[#E8D2B5] disabled:opacity-50"
                 >
-                  Accept
+                  Save reason
                 </button>
               </div>
             ) : (
@@ -101,14 +101,14 @@ export default function SuggestionList({ planId, issue }) {
                       suggestion_id: sug.id,
                     });
                     pushToast(
-                      `Applied ${sug.type}: closed ${res.issues_closed?.length || 0} issue(s)`,
+                      `Applied fix (${res.issues_closed?.length || 0} day(s) fixed)`,
                       'success',
                     );
                   } catch (err) {
                     pushToast(err.message, 'error');
                   }
                 }}
-                className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                className="rounded bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 Apply
               </button>

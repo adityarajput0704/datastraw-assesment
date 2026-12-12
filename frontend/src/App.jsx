@@ -11,12 +11,12 @@ import Setup from './pages/Setup.jsx';
 import { RosterProvider, useRosterContext } from './state/RosterContext.jsx';
 
 const navItems = [
-  { to: '/', label: 'Home', hint: 'Overview & next steps' },
-  { to: '/roster', label: 'Schedule', hint: 'View & edit daily shifts' },
-  { to: '/issues', label: 'Fix Issues', hint: 'Resolve gaps & publish' },
+  { to: '/', label: 'Home', hint: 'Overview and next steps' },
+  { to: '/roster', label: 'Schedule', hint: 'See and edit who works each day' },
+  { to: '/issues', label: 'Problems', hint: 'Fix gaps and publish the schedule' },
   { to: '/leaves', label: 'Leaves', hint: 'Approve time off' },
-  { to: '/coverage', label: 'Client Coverage', hint: 'Brand staffing heatmap' },
-  { to: '/setup', label: 'Team & Rules', hint: 'Staff, brands, calendars' },
+  { to: '/coverage', label: 'Client Coverage', hint: 'See if every client has cover each day' },
+  { to: '/setup', label: 'Team & Rules', hint: 'Staff, clients, calendars, and rules' },
   { to: '/audit', label: 'History', hint: 'Change log' },
 ];
 
@@ -57,7 +57,7 @@ function AppShell() {
             </nav>
           </div>
           <label className="flex items-center gap-2 text-xs font-medium text-[#E8D2B5]">
-            <span>Acting as</span>
+            <span>Signed in as</span>
             <select
               aria-label="Active role"
               value={state.role}

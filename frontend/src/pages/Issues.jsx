@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Badge from '../components/common/Badge.jsx';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Modal from '../components/common/Modal.jsx';
 import MonthPicker from '../components/common/MonthPicker.jsx';
 import DiffViewer from '../components/issues/DiffViewer.jsx';
 import IssueList from '../components/issues/IssueList.jsx';
-import SuggestionList from '../components/issues/SuggestionList.jsx';
-import { useBrands, usePods, useProcesses } from '../api/masterHooks.js';
+import { useBrands, usePods } from '../api/masterHooks.js';
 import {
-  useAcknowledgeIssue,
   useApplyRepair,
-  useIssues,
+  useApplySuggestion,
+  useGroupAcknowledgeIssue,
+  useGroupedIssues,
   usePlans,
   usePublishPlan,
   useRecheckPlan,
@@ -23,19 +22,20 @@ import { useRosterContext } from '../state/RosterContext.jsx';
 
 export default function Issues() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const focusGroupId = searchParams.get('group');
   const { state, dispatch, pushToast } = useRosterContext();
-  const [filters, setFilters] = useState({
-    severity: '',
-    state: 'OPEN',
-    brand: '',
-    process: '',
-    pod: '',
-    level: '',
-  });
+
+  const [activeTab, setActiveTab] = useState('SCHEDULE');
+  const [stateFilter, setStateFilter] = useState('OPEN');
+  const [podFilter, setPodFilter] = useState('');
+  const [brandFilter, setBrandFilter] = useState('');
+  const [showHelp, setShowHelp] = useState(false);
+  const [applyingFixId, setApplyingFixId] = useState(null);
+  const [repairProposal, setRepairProposal] = useState(null);
 
   const { data: plans = [] } = usePlans(state.month);
   const { data: brands = [] } = useBrands();
-  const { data: processes = [] } = useProcesses();
   const { data: pods = [] } = usePods();
 
   const selectedPlan =
@@ -47,255 +47,374 @@ export default function Issues() {
     }
   }, [selectedPlan, state.selectedPlanId, dispatch]);
 
-  const { data: issues = [], isLoading } = useIssues(selectedPlan?.id, filters);
-  const ackMut = useAcknowledgeIssue(selectedPlan?.id);
+  // If navigated with ?group=... and it is a SETUP group, switch to Setup tab automatically
+  useEffect(() => {
+    if (focusGroupId && (focusGroupId.includes('UNASSIGNED') || focusGroupId.includes('NO_ASSIGNED_STAFF') || focusGroupId.includes('INSUFFICIENT_ASSIGNMENTS'))) {
+      setActiveTab('SETUP');
+    }
+  }, [focusGroupId]);
+
+  const { data: groupedData, isLoading } = useGroupedIssues(selectedPlan?.id, {
+    state: stateFilter,
+    pod: podFilter,
+    brand: brandFilter,
+  });
+
+  const groupAckMut = useGroupAcknowledgeIssue(selectedPlan?.id);
+  const applySugMut = useApplySuggestion(selectedPlan?.id);
   const validateMut = useValidatePlan(selectedPlan?.id);
   const recheckMut = useRecheckPlan(selectedPlan?.id);
   const reviseMut = useRevisePlan(selectedPlan?.id);
   const repairPrevMut = useRepairPreview(selectedPlan?.id);
   const repairApplyMut = useApplyRepair(selectedPlan?.id);
   const publishMut = usePublishPlan(selectedPlan?.id);
-  const [repairProposal, setRepairProposal] = useState(null);
+
   const past = isPastMonth(state.month);
+  const monthLabel = formatMonthLabel(state.month);
+
+  const allGroups = groupedData?.groups || [];
+  const setupGroups = allGroups.filter((g) => g.kind === 'SETUP');
+  const scheduleGroups = allGroups.filter((g) => g.kind === 'SCHEDULE');
+  const visibleGroups = activeTab === 'SETUP' ? setupGroups : scheduleGroups;
+
+  const openBlockerGroupCount = allGroups.filter(
+    (g) => g.state === 'OPEN' && g.severity === 'BLOCKER',
+  ).length;
 
   const publishFailures = [];
   if (selectedPlan) {
-    if (past) publishFailures.push('Past month cannot be modified');
-    if (selectedPlan.status !== 'DRAFT') publishFailures.push(`Plan status is ${selectedPlan.status}`);
-    if (selectedPlan.is_stale) publishFailures.push('Inputs changed — click Re-check first');
+    if (past) publishFailures.push('Past months cannot be changed');
+    if (selectedPlan.status === 'PUBLISHED') publishFailures.push('Already published');
+    if (selectedPlan.is_stale) {
+      publishFailures.push('Team or leave data changed — click Check again first');
+    }
     if (selectedPlan.open_blocker_count > 0) {
-      publishFailures.push(`${selectedPlan.open_blocker_count} must-fix issue(s) remaining`);
+      const cnt = stateFilter === 'OPEN' && openBlockerGroupCount > 0 ? openBlockerGroupCount : selectedPlan.open_blocker_count;
+      publishFailures.push(`${cnt} problem${cnt === 1 ? ' is' : 's are'} not fixed`);
     }
   }
-  const canPublish = selectedPlan && publishFailures.length === 0;
+  const canPublish = selectedPlan && selectedPlan.status === 'DRAFT' && publishFailures.length === 0;
 
-  const handleAcknowledge = async (issue, reason) => {
+  const handleApplyFix = async (fix, group) => {
+    const key = `${fix.issue_id}:${fix.id}`;
+    setApplyingFixId(key);
     try {
-      await ackMut.mutateAsync({ issueId: issue.id, reason });
-      pushToast(`Issue ${issue.code} accepted`, 'success');
-    } catch (e) {
-      pushToast(e.message, 'error');
+      const res = await applySugMut.mutateAsync({
+        issue_id: fix.issue_id,
+        suggestion_id: fix.id,
+      });
+      const closedCount = res.issues_closed?.length || 1;
+      pushToast(
+        `Applied "${fix.label}" — ${closedCount} problem day${closedCount === 1 ? '' : 's'} closed`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(err.message || `Could not apply fix for ${group.title}`, 'error');
+    } finally {
+      setApplyingFixId(null);
     }
   };
 
-  const handleHighlight = (items) => {
-    const cells = items
-      .filter((i) => i.date && i.employee_id)
-      .map((i) => ({ employeeId: i.employee_id, date: i.date }));
+  const handleAcknowledgeGroup = async (group, reason) => {
+    try {
+      const res = await groupAckMut.mutateAsync({
+        issueIds: group.issue_ids,
+        reason,
+      });
+      pushToast(
+        `Left as is (${res.acknowledged_count} day${res.acknowledged_count === 1 ? '' : 's'} noted)`,
+        'info',
+      );
+    } catch (err) {
+      pushToast(err.message, 'error');
+    }
+  };
+
+  const handleHighlight = (group) => {
+    const cells = (group.highlight_cells || []).map((c) => ({
+      employeeId: c.employee_id,
+      date: c.date,
+    }));
     dispatch({ type: 'SET_HIGHLIGHT', cells });
     navigate('/roster');
+  };
+
+  const handleCheckAgain = async () => {
+    if (!selectedPlan) return;
+    try {
+      const res = selectedPlan.is_stale
+        ? await recheckMut.mutateAsync()
+        : await validateMut.mutateAsync();
+      pushToast(
+        `Checked schedule: ${res.issues_opened?.length || 0} new problem(s), ${res.issues_closed?.length || 0} closed`,
+        'info',
+      );
+    } catch (err) {
+      pushToast(err.message, 'error');
+    }
   };
 
   const handlePublish = async () => {
     try {
       await publishMut.mutateAsync();
-      pushToast('Roster published!', 'success');
+      pushToast(`${monthLabel} schedule is now published!`, 'success');
     } catch (e) {
       pushToast(e.message, 'error');
     }
   };
 
+  const blockedBannerCount =
+    openBlockerGroupCount > 0 ? openBlockerGroupCount : selectedPlan?.open_blocker_count || 0;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-        <div>
-          <h1 className="text-xl font-bold text-[#590907]">
-            Fix Issues & Publish — {formatMonthLabel(state.month)}
-          </h1>
-          <p className="text-sm text-[#2A1A19]/75">
-            {past
-              ? 'Past month archive (read-only). Issues below are historical.'
-              : 'Fix "Must Fix" gaps using one-click suggestions or accept them with a written reason before publishing.'}
-          </p>
+      {/* Header + 3 questions */}
+      <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold text-[#590907]">
+                Problems — {monthLabel}
+              </h1>
+              <button
+                type="button"
+                aria-label="Help for Problems page"
+                onClick={() => setShowHelp((v) => !v)}
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#A5A79B] text-xs font-bold text-[#590907] hover:bg-[#E8D2B5]/50"
+              >
+                ?
+              </button>
+            </div>
+            <p className="text-sm text-[#2A1A19]/80">
+              {past
+                ? `Past archive for ${monthLabel} (read-only).`
+                : 'Fix any uncovered client days or team setup gaps below before publishing the schedule.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <MonthPicker
+              value={state.month}
+              onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
+            />
+            {!past && selectedPlan && (
+              <>
+                {selectedPlan.status === 'PUBLISHED' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const draft = await reviseMut.mutateAsync();
+                      dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
+                      pushToast(`Started new draft (version ${draft.version})`, 'success');
+                    }}
+                    className="rounded-md bg-[#E8D2B5] border border-[#590907]/40 px-3 py-1.5 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]/80"
+                  >
+                    Start revised draft
+                  </button>
+                )}
+                {selectedPlan.status === 'DRAFT' && (
+                  <button
+                    type="button"
+                    disabled={repairPrevMut.isPending}
+                    title="Re-plans only the people and days around a change. Nothing is saved until you confirm."
+                    onClick={async () => {
+                      try {
+                        const prop = await repairPrevMut.mutateAsync({ employee_ids: [], dates: [] });
+                        setRepairProposal(prop);
+                      } catch (err) {
+                        pushToast(err.message, 'error');
+                      }
+                    }}
+                    className="rounded-md border border-[#A5A79B] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A1A19] hover:bg-[#E8D2B5]/40 disabled:opacity-50"
+                  >
+                    {repairPrevMut.isPending ? 'Checking nearby shifts...' : 'Auto-fix nearby shifts'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={recheckMut.isPending || validateMut.isPending}
+                  onClick={handleCheckAgain}
+                  className="rounded-md border border-[#A5A79B] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A1A19] hover:bg-[#E8D2B5]/40"
+                >
+                  Check again
+                </button>
+                <button
+                  type="button"
+                  disabled={!canPublish || publishMut.isPending}
+                  title={
+                    canPublish
+                      ? 'Make this the official schedule'
+                      : publishFailures.join(' · ')
+                  }
+                  onClick={handlePublish}
+                  className="rounded-md bg-[#590907] px-4 py-1.5 text-xs font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:bg-[#A5A79B]/40 disabled:text-[#2A1A19]/60"
+                >
+                  {publishMut.isPending ? 'Publishing...' : 'Publish'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <MonthPicker
-            value={state.month}
-            onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
-          />
-          {!past && selectedPlan && (
-            <>
-              {selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await recheckMut.mutateAsync();
-                    pushToast(
-                      `Re-checked: ${res.issues_opened.length} opened, ${res.issues_closed.length} closed`,
-                      'info',
-                    );
-                  }}
-                  className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
-                >
-                  Re-check Stale Plan
-                </button>
-              )}
-              {selectedPlan.status === 'PUBLISHED' && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const draft = await reviseMut.mutateAsync();
-                    dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
-                    pushToast(`Created revised draft v${draft.version}`, 'success');
-                  }}
-                  className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
-                >
-                  Create Revised Draft
-                </button>
-              )}
-              {selectedPlan.status === 'DRAFT' && (
-                <button
-                  type="button"
-                  disabled={repairPrevMut.isPending}
-                  onClick={async () => {
-                    try {
-                      const prop = await repairPrevMut.mutateAsync({ employee_ids: [], dates: [] });
-                      setRepairProposal(prop);
-                    } catch (err) {
-                      pushToast(err.message, 'error');
-                    }
-                  }}
-                  className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
-                >
-                  {repairPrevMut.isPending ? 'Repairing...' : 'Repair Locally'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await validateMut.mutateAsync();
-                  pushToast(
-                    `Validated: ${res.issues_opened.length} opened, ${res.issues_closed.length} closed`,
-                    'info',
-                  );
-                }}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Re-validate
-              </button>
-              <button
-                type="button"
-                disabled={!canPublish || publishMut.isPending}
-                title={canPublish ? 'Publish schedule' : publishFailures.join(' · ')}
-                onClick={handlePublish}
-                className="rounded-md bg-[#590907] px-3.5 py-1.5 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:bg-[#A5A79B]/40 disabled:text-[#2A1A19]/60"
-              >
-                Publish Schedule
-              </button>
-            </>
-          )}
+        {showHelp && (
+          <div className="rounded-lg border border-[#A5A79B]/50 bg-[#F8F5F0] p-3 text-xs text-[#2A1A19]">
+            Setup problems mean someone needs to be assigned in Team & Rules. Schedule problems mean a working shift or weekly off left a client uncovered — click Apply this fix or Leave as is with a short reason.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 border-t border-[#A5A79B]/30 pt-3 text-xs text-[#2A1A19]/80 md:grid-cols-3">
+          <div>
+            <span className="font-semibold text-[#590907]">What you are looking at: </span>
+            Grouped setup and schedule problems for {monthLabel}.
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">Is anything wrong? </span>
+            {!selectedPlan
+              ? 'No draft exists yet for this month.'
+              : selectedPlan.open_blocker_count > 0
+                ? `${blockedBannerCount} problem${blockedBannerCount === 1 ? '' : 's'} still block publishing.`
+                : 'No blocking problems remain.'}
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">What to do next: </span>
+            {!selectedPlan
+              ? 'Go to Home to build a draft first.'
+              : canPublish
+                ? 'Click Publish to make this the official schedule.'
+                : 'Fix Setup problems in Team & Rules, and apply fixes or give reasons below.'}
+          </div>
         </div>
       </div>
 
-      {selectedPlan && publishFailures.length > 0 && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center gap-2">
-          <Badge color="amber">Publish Blocked</Badge>
-          <span>{publishFailures.join(' · ')}</span>
+      {/* Plain-word Publishing status & explanation */}
+      {selectedPlan && (
+        <div
+          role="status"
+          className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            selectedPlan.status === 'PUBLISHED' || canPublish
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+              : 'border-amber-300 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <div className="font-semibold">
+            {selectedPlan.status === 'PUBLISHED'
+              ? `${monthLabel} schedule (version ${selectedPlan.version}) is published and official.`
+              : selectedPlan.is_stale
+                ? 'Cannot publish yet — team or leave rules changed. Click Check again.'
+                : selectedPlan.open_blocker_count > 0
+                  ? `Publishing is blocked because ${blockedBannerCount} problem${blockedBannerCount === 1 ? ' is' : 's are'} not fixed.`
+                  : 'Ready to publish! All blocking problems have been fixed or explained.'}
+          </div>
+          <div className="text-[#2A1A19]/75">
+            Publishing makes this the official schedule. Problems you left as is will be shown as accepted risks.
+          </div>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3">
-        <select
-          aria-label="Filter severity"
-          value={filters.severity}
-          onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All Priorities</option>
-          <option value="BLOCKER">Must Fix (Blocker)</option>
-          <option value="WARNING">Warning</option>
-          <option value="INFO">Info Note</option>
-        </select>
-        <select
-          aria-label="Filter state"
-          value={filters.state}
-          onChange={(e) => setFilters({ ...filters, state: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All States</option>
-          <option value="OPEN">OPEN</option>
-          <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
-          <option value="RESOLVED">RESOLVED</option>
-        </select>
-        <select
-          aria-label="Filter pod"
-          value={filters.pod}
-          onChange={(e) => setFilters({ ...filters, pod: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All Pods</option>
-          {pods.map((p) => (
-            <option key={p.id} value={String(p.id)}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter brand"
-          value={filters.brand}
-          onChange={(e) => setFilters({ ...filters, brand: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All Brands</option>
-          {brands.map((b) => (
-            <option key={b.id} value={String(b.id)}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter process"
-          value={filters.process}
-          onChange={(e) => setFilters({ ...filters, process: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All Processes</option>
-          {processes.map((p) => (
-            <option key={p.id} value={String(p.id)}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter level"
-          value={filters.level}
-          onChange={(e) => setFilters({ ...filters, level: e.target.value })}
-          className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-        >
-          <option value="">All Levels</option>
-          <option value="FIXED">FIXED</option>
-          <option value="REST">REST</option>
-          <option value="COVERAGE">COVERAGE</option>
-          <option value="SOFT">SOFT</option>
-          <option value="PLAN">PLAN</option>
-        </select>
+      {/* Setup vs Schedule Tabs + Simple Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('SETUP')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'SETUP'
+                ? 'bg-[#590907] text-[#E8D2B5]'
+                : 'bg-[#F8F5F0] text-[#2A1A19] hover:bg-[#E8D2B5]/50'
+            }`}
+          >
+            {`Setup problems (${groupedData?.setup_count ?? setupGroups.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('SCHEDULE')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'SCHEDULE'
+                ? 'bg-[#590907] text-[#E8D2B5]'
+                : 'bg-[#F8F5F0] text-[#2A1A19] hover:bg-[#E8D2B5]/50'
+            }`}
+          >
+            {`Schedule problems (${groupedData?.schedule_count ?? scheduleGroups.length})`}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-[#2A1A19]">
+            <span>Show:</span>
+            <select
+              aria-label="Show status filter"
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value)}
+              className="rounded border border-[#A5A79B] bg-white px-2.5 py-1 text-xs"
+            >
+              <option value="OPEN">Not fixed yet</option>
+              <option value="RESOLVED">Fixed</option>
+              <option value="ACKNOWLEDGED">Left as is</option>
+              <option value="">All</option>
+            </select>
+          </label>
+
+          <select
+            aria-label="Filter team"
+            value={podFilter}
+            onChange={(e) => setPodFilter(e.target.value)}
+            className="rounded border border-[#A5A79B] bg-white px-2.5 py-1 text-xs"
+          >
+            <option value="">All Teams</option>
+            {pods.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter client"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="rounded border border-[#A5A79B] bg-white px-2.5 py-1 text-xs"
+          >
+            <option value="">All Clients</option>
+            {brands.map((b) => (
+              <option key={b.id} value={String(b.id)}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
+      {/* Grouped Problem Cards */}
       {!selectedPlan ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          No plan selected for {state.month}.
+        <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-8 text-center text-sm text-[#2A1A19]/75">
+          {`No draft exists for ${monthLabel} yet. Go to Home to build a draft first.`}
         </div>
       ) : isLoading ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Loading issues...
+        <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-8 text-center text-sm text-[#2A1A19]/75">
+          Checking problems for {monthLabel}...
         </div>
       ) : (
         <IssueList
-          issues={issues}
+          groups={visibleGroups}
           onHighlight={handleHighlight}
-          onAcknowledge={handleAcknowledge}
-          renderSuggestions={(iss) =>
-            selectedPlan.status === 'DRAFT' ? (
-              <SuggestionList planId={selectedPlan.id} issue={iss} />
-            ) : null
+          onApplyFix={handleApplyFix}
+          onAcknowledgeGroup={handleAcknowledgeGroup}
+          applyingFixId={applyingFixId}
+          readOnly={past || selectedPlan.status !== 'DRAFT'}
+          focusGroupId={focusGroupId}
+          emptyMessage={
+            stateFilter === 'OPEN'
+              ? activeTab === 'SETUP'
+                ? 'No setup problems! Every client work type has staff assigned.'
+                : 'No schedule problems! Every day is covered.'
+              : 'No problems match this filter.'
           }
         />
       )}
 
       <Modal
         open={Boolean(repairProposal)}
-        title="Local Repair Preview (Bounded Region)"
+        title="Auto-fix nearby shifts"
         onClose={() => setRepairProposal(null)}
       >
         <DiffViewer
@@ -309,7 +428,7 @@ export default function Issues() {
                 proposed_coverage: repairProposal.proposed_coverage,
               });
               pushToast(
-                `Repair applied: closed ${res.issues_closed?.length || 0} issue(s)`,
+                `Applied changes: ${res.issues_closed?.length || 0} problem(s) fixed`,
                 'success',
               );
               setRepairProposal(null);
