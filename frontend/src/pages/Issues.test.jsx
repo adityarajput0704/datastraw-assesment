@@ -90,7 +90,7 @@ describe('Issues page and CellPopover', () => {
     wrap(<Issues />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Glowbar CS has 2 days with missing staff for client/i)).toBeInTheDocument();
+      expect(screen.getByText(/Glowbar CS has 2 days with nobody working for client/i)).toBeInTheDocument();
     });
 
     const pubBtn = screen.getByRole('button', { name: 'Publish Schedule' });

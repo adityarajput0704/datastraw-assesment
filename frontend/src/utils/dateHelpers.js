@@ -35,17 +35,44 @@ export function shiftMonth(month, delta) {
 }
 
 /**
- * Format an ISO date string as "14 Dec".
+ * Format an ISO date string as "Tue 1 Dec".
+ * @param {string | null | undefined} isoDate
+ * @returns {string}
+ */
+export function formatPlainDate(isoDate) {
+  if (!isoDate) return '';
+  try {
+    return format(parseISO(isoDate), 'EEE d MMM');
+  } catch {
+    return isoDate;
+  }
+}
+
+/**
+ * Format an ISO timestamp as "Today 9:40 AM" or "Tue 1 Dec, 9:40 AM".
+ * @param {string | null | undefined} isoTs
+ * @returns {string}
+ */
+export function formatPlainDateTime(isoTs) {
+  if (!isoTs) return '';
+  try {
+    const dt = parseISO(isoTs);
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const dayStr = format(dt, 'yyyy-MM-dd');
+    const timeStr = format(dt, 'h:mm a');
+    return dayStr === today ? `Today ${timeStr}` : `${format(dt, 'EEE d MMM')}, ${timeStr}`;
+  } catch {
+    return isoTs;
+  }
+}
+
+/**
+ * Format an ISO date string as "Tue 1 Dec".
  * @param {string | null | undefined} isoDate
  * @returns {string}
  */
 export function formatShortDate(isoDate) {
-  if (!isoDate) return '';
-  try {
-    return format(parseISO(isoDate), 'd MMM');
-  } catch {
-    return isoDate;
-  }
+  return formatPlainDate(isoDate);
 }
 
 /**

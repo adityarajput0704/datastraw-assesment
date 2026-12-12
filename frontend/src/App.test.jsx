@@ -16,6 +16,6 @@ describe('App scaffold', () => {
     );
 
     expect(screen.getByText('Smart Roster')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Overview/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /roster/i })).toBeInTheDocument();
   });
 });

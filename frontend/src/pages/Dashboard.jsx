@@ -1,22 +1,22 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import Badge from '../components/common/Badge.jsx';
 import MonthPicker from '../components/common/MonthPicker.jsx';
 import { useDashboard, useGeneratePlan, useJobStatus } from '../api/planHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
 import { formatMonthLabel, isPastMonth } from '../utils/dateHelpers.js';
-import { plainIssueTitle, plainSeverityLabel } from '../utils/issueLabels.js';
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { state, dispatch, pushToast } = useRosterContext();
   const { data: dash, isLoading } = useDashboard(state.month);
   const generateMut = useGeneratePlan();
-  const [jobId, setJobId] = React.useState(null);
+  const [jobId, setJobId] = useState(null);
   const { data: jobData } = useJobStatus(jobId);
+  const [showHelp, setShowHelp] = useState(false);
 
   const activePlan = dash?.active_plan || null;
   const past = isPastMonth(state.month);
+  const monthLabel = formatMonthLabel(state.month);
 
   useEffect(() => {
     if (activePlan && state.selectedPlanId !== activePlan.id) {
@@ -27,25 +27,32 @@ export default function Dashboard() {
   useEffect(() => {
     if (!jobData) return;
     if (jobData.status === 'DONE' && jobData.plan_id) {
-      pushToast(`Created schedule for ${formatMonthLabel(state.month)}!`, 'success');
+      pushToast(`Created ${monthLabel} draft!`, 'success');
       dispatch({ type: 'SET_PLAN_ID', planId: jobData.plan_id });
       setJobId(null);
       navigate('/roster');
     } else if (jobData.status === 'FAILED') {
-      pushToast(jobData.error || 'Could not generate schedule', 'error');
+      pushToast(jobData.error || 'Could not build draft', 'error');
       setJobId(null);
     }
-  }, [jobData, state.month, dispatch, pushToast, navigate]);
+  }, [jobData, monthLabel, dispatch, pushToast, navigate]);
 
   const handleQuickGenerate = async () => {
     try {
       const job = await generateMut.mutateAsync({ month: state.month, options: {} });
       setJobId(job.id);
-      pushToast(`Building ${formatMonthLabel(state.month)} schedule...`, 'info');
+      pushToast(`Building ${monthLabel} draft...`, 'info');
     } catch (err) {
       pushToast(err.message, 'error');
     }
   };
+
+  const setupCount = dash?.setup_problems_count ?? 0;
+  const scheduleCount = dash?.schedule_problems_count ?? 0;
+  const totalProblemGroups = setupCount + scheduleCount;
+  const problemCount =
+    activePlan && activePlan.open_blocker_count === 0 ? 0 : totalProblemGroups;
+  const pendingLeaves = dash?.pending_leaves_count ?? 0;
 
   const readyToPublish =
     activePlan &&
@@ -53,227 +60,372 @@ export default function Dashboard() {
     !activePlan.is_stale &&
     activePlan.open_blocker_count === 0;
 
+  // Status banner styling & copy in plain English
+  let bannerTone = 'border-[#A5A79B]/50 bg-[#F8F5F0] text-[#2A1A19]';
+  let bannerMessage = past
+    ? `No saved schedule was found for ${monthLabel}. Past months are read-only.`
+    : 'No draft exists yet. Click Build draft below to create the schedule.';
+  let wrongLine = past
+    ? 'Past months are archived and cannot be changed.'
+    : 'No schedule draft has been built for this month yet.';
+  let nextLine = past
+    ? 'Switch the month above to December 2026 or later to work on active rosters.'
+    : 'Check leaves first, then click Build draft in Step 2.';
+
+  if (activePlan) {
+    if (activePlan.status === 'PUBLISHED') {
+      bannerTone = 'border-emerald-300 bg-emerald-50 text-emerald-950';
+      bannerMessage = `${monthLabel} schedule is published and official (version ${activePlan.version}).`;
+      wrongLine = 'Nothing is wrong — this schedule is published and ready for the team.';
+      nextLine = 'Open the schedule to view shifts, or make a new draft revision if things change.';
+    } else if (activePlan.is_stale) {
+      bannerTone = 'border-amber-300 bg-amber-50 text-amber-950';
+      bannerMessage =
+        'Team, rules, or leaves changed after this draft was built. Click Check again on Problems before publishing.';
+      wrongLine = 'The draft needs a fresh check because team or leave records changed.';
+      nextLine = 'Open Problems and click Check again.';
+    } else if (readyToPublish) {
+      bannerTone = 'border-emerald-300 bg-emerald-50 text-emerald-950';
+      bannerMessage = `${monthLabel} draft ready (version ${activePlan.version}). All publishing problems are solved — you can publish now.`;
+      wrongLine = 'No blocking problems remain.';
+      nextLine = 'Open Problems and click Publish to make this the official schedule.';
+    } else {
+      bannerTone = 'border-amber-300 bg-amber-50 text-amber-950';
+      bannerMessage = `Draft ready. ${problemCount} problem${problemCount === 1 ? '' : 's'} stop you from publishing. Fix them, then publish.`;
+      wrongLine = `${problemCount} problem${problemCount === 1 ? '' : 's'} currently block publishing${pendingLeaves > 0 ? ` and ${pendingLeaves} leave request${pendingLeaves === 1 ? '' : 's'} are waiting` : ''}.`;
+      nextLine = 'Click Fix problems below to review and apply one-click fixes.';
+    }
+  }
+
+  const step1Done = pendingLeaves === 0 && setupCount === 0;
+  const step2Done = Boolean(activePlan);
+  const step3Done = activePlan?.status === 'PUBLISHED' || Boolean(readyToPublish);
+
+  const problemGroups = (dash?.problem_groups || []).slice(0, 5);
+
   return (
     <div className="space-y-6">
-      {/* Page Intro & Month Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm">
-        <div>
-          <h1 className="text-2xl font-bold text-[#590907]">
-            {formatMonthLabel(state.month)} Overview
-          </h1>
-          <p className="mt-1 text-sm text-[#2A1A19]/80">
-            {past
-              ? 'This is a past month. You can look at previous schedules, but past months cannot be edited.'
-              : 'Plan who works each day, spot missing client coverage, fix problems, and publish the final schedule.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Top header answering: What am I looking at? Is anything wrong? What should I do next? */}
+      <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-[#590907]">
+                {monthLabel} roster
+              </h1>
+              <button
+                type="button"
+                aria-label="Help for Home page"
+                onClick={() => setShowHelp((v) => !v)}
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#A5A79B] text-xs font-bold text-[#590907] hover:bg-[#E8D2B5]/50"
+              >
+                ?
+              </button>
+            </div>
+            <p className="text-sm text-[#2A1A19]/85">
+              {past
+                ? `Past schedule archive for ${monthLabel}. You can look at shifts, but past months cannot be changed.`
+                : 'Follow the 3 steps below. The system builds the schedule. You check it and publish it.'}
+            </p>
+          </div>
           <MonthPicker
             value={state.month}
             onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
           />
-          {!past && !activePlan && (
-            <button
-              type="button"
-              disabled={Boolean(jobId) || generateMut.isPending}
-              onClick={handleQuickGenerate}
-              className="rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:opacity-50"
-            >
-              {jobId ? 'Building Schedule...' : `Create ${formatMonthLabel(state.month)} Schedule`}
-            </button>
-          )}
+        </div>
+
+        {showHelp && (
+          <div className="mt-3 rounded-lg border border-[#A5A79B]/50 bg-[#F8F5F0] p-3 text-xs text-[#2A1A19]">
+            This home checklist guides you from checking leaves and team setup, to building a draft schedule, to fixing any missing client cover before publishing.
+          </div>
+        )}
+
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#A5A79B]/30 pt-3 text-xs text-[#2A1A19]/80 md:grid-cols-3">
+          <div>
+            <span className="font-semibold text-[#590907]">What you are looking at: </span>
+            Your 3-step checklist for {monthLabel}.
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">Is anything wrong? </span>
+            {wrongLine}
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">What to do next: </span>
+            {nextLine}
+          </div>
         </div>
       </div>
 
-      {/* Simple 3-Step How It Works Guide */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <Link
-          to="/leaves"
-          className="rounded-xl border border-[#A5A79B]/60 bg-[#E8D2B5]/45 p-4 transition hover:bg-[#E8D2B5]/70"
-        >
-          <div className="text-xs font-bold uppercase tracking-wider text-[#590907]">
-            Step 1 · Inputs & Leaves
-          </div>
-          <div className="mt-1 text-sm font-semibold text-[#2A1A19]">
-            Approve time off & check team rules
-          </div>
-          <p className="mt-1 text-xs text-[#2A1A19]/75">
-            {dash ? `${dash.pending_leaves_count} leave request(s) waiting for review.` : 'Manage employee leaves and brand rules.'}
-          </p>
-        </Link>
-
-        <Link
-          to="/roster"
-          className="rounded-xl border border-[#A5A79B]/60 bg-[#E8D2B5]/45 p-4 transition hover:bg-[#E8D2B5]/70"
-        >
-          <div className="text-xs font-bold uppercase tracking-wider text-[#590907]">
-            Step 2 · Monthly Schedule
-          </div>
-          <div className="mt-1 text-sm font-semibold text-[#2A1A19]">
-            Review who works and who is off
-          </div>
-          <p className="mt-1 text-xs text-[#2A1A19]/75">
-            Switch between whole company, team, brand, or individual views. Click any shift to adjust it.
-          </p>
-        </Link>
-
-        <Link
-          to="/issues"
-          className="rounded-xl border border-[#A5A79B]/60 bg-[#E8D2B5]/45 p-4 transition hover:bg-[#E8D2B5]/70"
-        >
-          <div className="text-xs font-bold uppercase tracking-wider text-[#590907]">
-            Step 3 · Fix Gaps & Publish
-          </div>
-          <div className="mt-1 text-sm font-semibold text-[#2A1A19]">
-            Resolve problems & make it official
-          </div>
-          <p className="mt-1 text-xs text-[#2A1A19]/75">
-            Apply one-click backup suggestions or accept gaps with a reason before publishing.
-          </p>
-        </Link>
+      {/* Plain-word Status Banner */}
+      <div
+        role="status"
+        className={`rounded-xl border px-5 py-4 text-sm font-semibold shadow-sm ${bannerTone}`}
+      >
+        {bannerMessage}
       </div>
 
-      {/* Key Metrics */}
+      {/* 3 Big Step Cards with number, tick, and ONE button each */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* Step 1 */}
+        <div className="flex flex-col justify-between rounded-xl border border-[#A5A79B]/60 bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-label={step1Done ? 'Step 1 done' : 'Step 1 pending'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                    step1Done
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#E8D2B5] text-[#590907]'
+                  }`}
+                >
+                  {step1Done ? '✓' : '1'}
+                </span>
+                <span className="text-base font-bold text-[#2A1A19]">
+                  Check the inputs
+                </span>
+              </div>
+              {step1Done && (
+                <span className="text-xs font-semibold text-emerald-700">Done</span>
+              )}
+            </div>
+            <p className="mt-2 text-xs text-[#2A1A19]/80">
+              {pendingLeaves > 0
+                ? `${pendingLeaves} leave request${pendingLeaves === 1 ? ' is' : 's are'} waiting for your answer.`
+                : 'No leave requests waiting.'}{' '}
+              {setupCount > 0
+                ? `${setupCount} team setup problem${setupCount === 1 ? '' : 's'} need someone assigned.`
+                : 'Every needed client work type has someone assigned.'}
+            </p>
+          </div>
+          <div className="mt-4">
+            {setupCount > 0 ? (
+              <Link
+                to="/setup?tab=Assignments"
+                className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
+              >
+                Fix setup
+              </Link>
+            ) : (
+              <Link
+                to="/leaves"
+                className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
+              >
+                Review leaves
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Step 2 */}
+        <div className="flex flex-col justify-between rounded-xl border border-[#A5A79B]/60 bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-label={step2Done ? 'Step 2 done' : 'Step 2 pending'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                    step2Done
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#E8D2B5] text-[#590907]'
+                  }`}
+                >
+                  {step2Done ? '✓' : '2'}
+                </span>
+                <span className="text-base font-bold text-[#2A1A19]">
+                  Build the schedule
+                </span>
+              </div>
+              {step2Done && (
+                <span className="text-xs font-semibold text-emerald-700">Done</span>
+              )}
+            </div>
+            <p className="mt-2 text-xs text-[#2A1A19]/80">
+              {activePlan
+                ? `${monthLabel} ${activePlan.status === 'PUBLISHED' ? 'published' : 'draft'}, version ${activePlan.version} is ready to view.`
+                : 'The system assigns daily shifts, weekly offs, and backups automatically.'}
+            </p>
+          </div>
+          <div className="mt-4">
+            {activePlan ? (
+              <Link
+                to="/roster"
+                className="inline-flex w-full items-center justify-center rounded-lg border border-[#590907] bg-[#E8D2B5]/50 px-4 py-2 text-sm font-semibold text-[#590907] hover:bg-[#E8D2B5]"
+              >
+                Open schedule
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={past || Boolean(jobId) || generateMut.isPending}
+                onClick={handleQuickGenerate}
+                className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:opacity-50"
+              >
+                {jobId ? 'Building draft...' : 'Build draft'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Step 3 */}
+        <div className="flex flex-col justify-between rounded-xl border border-[#A5A79B]/60 bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-label={step3Done ? 'Step 3 done' : 'Step 3 pending'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                    step3Done
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#E8D2B5] text-[#590907]'
+                  }`}
+                >
+                  {step3Done ? '✓' : '3'}
+                </span>
+                <span className="text-base font-bold text-[#2A1A19]">
+                  Fix problems and publish
+                </span>
+              </div>
+              {step3Done && (
+                <span className="text-xs font-semibold text-emerald-700">Done</span>
+              )}
+            </div>
+            <p className="mt-2 text-xs text-[#2A1A19]/80">
+              {!activePlan
+                ? 'Build a draft first to check for missing client coverage.'
+                : activePlan.status === 'PUBLISHED'
+                  ? 'This schedule is live and official.'
+                  : problemCount === 0
+                    ? 'Every gap is fixed or explained. Ready to publish.'
+                    : `${problemCount} problem${problemCount === 1 ? '' : 's'} still block publishing.`}
+            </p>
+          </div>
+          <div className="mt-4">
+            <Link
+              to="/issues"
+              className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
+            >
+              {`Fix problems (${problemCount})`}
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* 4 Small Number Cards */}
       {dash && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-            <div className="text-xs font-semibold uppercase text-[#A5A79B]">Team & Clients</div>
-            <div className="mt-1 text-2xl font-bold text-[#2A1A19]">
-              {dash.staff_count} Staff
+            <div className="text-lg font-bold text-[#2A1A19]">
+              {`Team: ${dash.staff_count} people, ${dash.brand_count} clients`}
             </div>
             <div className="mt-1 text-xs text-[#2A1A19]/70">
-              {dash.pod_count} pods · {dash.brand_count} brands · {dash.process_count} processes
+              {`${dash.pod_count} teams working across ${dash.process_count} work types`}
             </div>
           </div>
 
           <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-            <div className="text-xs font-semibold uppercase text-[#A5A79B]">Client Coverage</div>
-            <div className="mt-1 text-2xl font-bold text-[#590907]">
-              {dash.coverage_pct !== null ? `${dash.coverage_pct}%` : '—'}
+            <div className="text-lg font-bold text-[#590907]">
+              {`Clients covered: ${dash.coverage_pct !== null ? `${dash.coverage_pct}%` : '—'}`}
+            </div>
+            <div className="mt-1 text-xs text-[#2A1A19]/75">
+              {activePlan
+                ? `Clients have someone working on ${dash.covered_shifts} of ${dash.required_shifts} needed days`
+                : 'Build a draft to see how many client days are covered.'}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
+            <div className="text-lg font-bold text-[#2A1A19]">
+              {`Leave requests waiting: ${pendingLeaves}`}
+            </div>
+            <div className="mt-1 text-xs text-[#2A1A19]/70">
+              {pendingLeaves > 0
+                ? 'Waiting for approval — pending leaves do not change shifts yet.'
+                : 'All leave requests have been answered.'}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
+            <div className="text-lg font-bold text-[#590907]">
+              {activePlan
+                ? `Problems: ${problemCount} (${problemCount === 0 ? 'ready to publish' : 'block publishing'})`
+                : 'Problems: —'}
             </div>
             <div className="mt-1 text-xs text-[#2A1A19]/70">
               {activePlan
-                ? `${dash.covered_shifts} of ${dash.required_shifts} needed shifts covered`
-                : 'No schedule created for this month yet'}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-            <div className="text-xs font-semibold uppercase text-[#A5A79B]">Leave Requests</div>
-            <div className="mt-1 text-2xl font-bold text-[#2A1A19]">
-              {dash.pending_leaves_count} Pending
-            </div>
-            <Link to="/leaves" className="mt-1 inline-block text-xs font-semibold text-[#590907] hover:underline">
-              Review leaves →
-            </Link>
-          </div>
-
-          <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-            <div className="text-xs font-semibold uppercase text-[#A5A79B]">Schedule Status</div>
-            <div className="mt-1 text-lg font-bold text-[#2A1A19]">
-              {!activePlan
-                ? 'Not Created'
-                : activePlan.status === 'PUBLISHED'
-                  ? 'Official & Published'
-                  : readyToPublish
-                    ? 'Ready to Publish'
-                    : `${activePlan.open_blocker_count} Must-Fix Issue(s)`}
-            </div>
-            <div className="mt-1 text-xs text-[#2A1A19]/70">
-              {activePlan
-                ? `${activePlan.name} (v${activePlan.version})${activePlan.is_stale ? ' · Needs re-check' : ''}`
-                : past
-                  ? 'No archived roster for this past month'
-                  : 'Click Create Schedule above to build a draft'}
+                ? `${setupCount} setup · ${scheduleCount} schedule`
+                : 'No draft built yet for this month.'}
             </div>
           </div>
         </div>
       )}
 
-      {/* Main Status Card or Empty State */}
-      {isLoading ? (
-        <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-6 text-sm text-[#2A1A19]/70">
-          Loading dashboard summary...
-        </div>
-      ) : !activePlan ? (
-        <div className="rounded-xl border border-dashed border-[#A5A79B] bg-white p-8 text-center">
-          <h2 className="text-base font-bold text-[#590907]">
-            {past
-              ? `No past roster stored for ${formatMonthLabel(state.month)}`
-              : `Ready to build ${formatMonthLabel(state.month)}`}
-          </h2>
-          <p className="mt-1 text-sm text-[#2A1A19]/75 max-w-lg mx-auto">
-            {past
-              ? 'Past months are read-only archives. Use the arrows above to view November 2026 (published) or move to December 2026 and future months to customize schedules.'
-              : 'No draft exists for this future month yet. Click below to automatically assign shifts, weekly offs, and backups based on your current team and leave calendar.'}
-          </p>
-          {!past && (
-            <button
-              type="button"
-              disabled={Boolean(jobId)}
-              onClick={handleQuickGenerate}
-              className="mt-4 rounded-lg bg-[#590907] px-5 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
-            >
-              {jobId ? 'Generating...' : `Generate ${formatMonthLabel(state.month)} Draft`}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#A5A79B]/30 pb-3">
-            <div>
-              <h2 className="text-base font-bold text-[#590907]">
-                What Needs Your Attention ({formatMonthLabel(state.month)})
-              </h2>
-              <p className="text-xs text-[#2A1A19]/70">
-                &ldquo;Must Fix&rdquo; items stop you from publishing until you assign a backup, edit a shift, or accept them with a reason.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link
-                to="/roster"
-                className="rounded-md border border-[#A5A79B] px-3 py-1.5 text-xs font-semibold text-[#2A1A19] hover:bg-[#E8D2B5]/40"
-              >
-                Open Full Schedule
-              </Link>
-              <Link
-                to="/issues"
-                className="rounded-md bg-[#590907] px-3 py-1.5 text-xs font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
-              >
-                Fix All Issues →
-              </Link>
-            </div>
+      {/* What Needs Your Attention (max 5 grouped problems) */}
+      <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#A5A79B]/30 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-[#590907]">
+              What needs your attention
+            </h2>
+            <p className="text-xs text-[#2A1A19]/75">
+              Here are the top problems stopping this schedule from being published, explained in plain words.
+            </p>
           </div>
+          <Link
+            to="/issues"
+            className="text-sm font-semibold text-[#590907] hover:underline"
+          >
+            See all problems
+          </Link>
+        </div>
 
-          {dash.top_issues?.length === 0 ? (
-            <div className="rounded-lg bg-[#E8D2B5]/40 p-4 text-sm font-medium text-[#590907]">
-              All clear! There are no open issues in this schedule.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {dash.top_issues.map((iss) => (
-                <div
-                  key={iss.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#A5A79B]/40 bg-[#F8F5F0] px-3.5 py-2.5 text-sm"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Badge color={iss.severity === 'BLOCKER' ? 'red' : iss.severity === 'WARNING' ? 'amber' : 'gray'}>
-                      {plainSeverityLabel(iss.severity)}
-                    </Badge>
-                    <span className="font-semibold text-[#2A1A19]">
-                      {plainIssueTitle(iss.code)}
+        {isLoading ? (
+          <div className="text-sm text-[#2A1A19]/70">Loading {monthLabel} summary...</div>
+        ) : !activePlan ? (
+          <div className="rounded-lg bg-[#F8F5F0] p-4 text-sm text-[#2A1A19]/80">
+            {past
+              ? `No schedule was saved for ${monthLabel}.`
+              : `No draft exists for ${monthLabel} yet. Use Build draft above to create one.`}
+          </div>
+        ) : problemGroups.length === 0 ? (
+          <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm font-medium text-emerald-900">
+            All clear! Every client has cover and no problems remain.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {problemGroups.map((grp) => (
+              <div
+                key={grp.group_id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#A5A79B]/40 bg-[#F8F5F0] px-4 py-3"
+              >
+                <div className="space-y-0.5 max-w-3xl">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        grp.kind === 'SETUP'
+                          ? 'bg-[#E8D2B5] text-[#590907]'
+                          : 'bg-[#590907]/10 text-[#590907]'
+                      }`}
+                    >
+                      {grp.kind === 'SETUP' ? 'Setup' : 'Schedule'}
                     </span>
-                    {iss.date && (
-                      <span className="text-xs text-[#2A1A19]/60">on {iss.date}</span>
-                    )}
+                    <span className="text-sm font-bold text-[#2A1A19]">
+                      {grp.title}
+                    </span>
                   </div>
-                  <span className="text-xs text-[#2A1A19]/80">{iss.message}</span>
+                  <p className="text-xs text-[#2A1A19]/80">{grp.explanation}</p>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+                <Link
+                  to={`/issues?group=${encodeURIComponent(grp.group_id)}`}
+                  className="shrink-0 rounded-md bg-[#590907] px-3.5 py-1.5 text-xs font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
+                >
+                  Fix
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

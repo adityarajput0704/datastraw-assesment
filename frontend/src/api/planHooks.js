@@ -93,8 +93,10 @@ export function useEditEntries(planId) {
       qc.invalidateQueries({ queryKey: ['roster', planId] });
       qc.invalidateQueries({ queryKey: ['coverage', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
       qc.invalidateQueries({ queryKey: ['plan', planId] });
       qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -129,6 +131,46 @@ export function useIssues(planId, filters = {}) {
   });
 }
 
+export function useGroupedIssues(planId, filters = {}) {
+  const qs = new URLSearchParams();
+  if (filters.kind) qs.set('kind', filters.kind);
+  if (filters.state) qs.set('state', filters.state);
+  if (filters.brand) qs.set('brand', filters.brand);
+  if (filters.pod) qs.set('pod', filters.pod);
+  if (filters.include_info) qs.set('include_info', 'true');
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return useQuery({
+    queryKey: ['grouped-issues', planId, filters],
+    queryFn: () => apiFetch(`/plans/${planId}/issues/grouped${suffix}`),
+    enabled: Boolean(planId),
+  });
+}
+
+export function useGroupAcknowledgeIssue(planId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ issueIds, reason }) =>
+      apiFetch(`/plans/${planId}/issues/group-acknowledge`, {
+        method: 'POST',
+        body: JSON.stringify({ issue_ids: issueIds, reason }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
+      qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['plan', planId] });
+      qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+export function useLeaveImpact() {
+  return useMutation({
+    mutationFn: (leaveId) =>
+      apiFetch(`/leaves/${leaveId}/impact`, { method: 'POST' }),
+  });
+}
+
 export function useAcknowledgeIssue(planId) {
   const qc = useQueryClient();
   return useMutation({
@@ -138,9 +180,11 @@ export function useAcknowledgeIssue(planId) {
         body: JSON.stringify({ reason }),
       }),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
       qc.invalidateQueries({ queryKey: ['plan', planId] });
       qc.invalidateQueries({ queryKey: ['plans'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -150,10 +194,12 @@ export function useValidatePlan(planId) {
   return useMutation({
     mutationFn: () => apiFetch(`/plans/${planId}/validate`, { method: 'POST' }),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
       qc.invalidateQueries({ queryKey: ['plan', planId] });
       qc.invalidateQueries({ queryKey: ['plans'] });
       qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -167,6 +213,8 @@ export function usePublishPlan(planId) {
       qc.invalidateQueries({ queryKey: ['plan', planId] });
       qc.invalidateQueries({ queryKey: ['roster', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -189,7 +237,9 @@ export function useRecheckPlan(planId) {
       qc.invalidateQueries({ queryKey: ['plans'] });
       qc.invalidateQueries({ queryKey: ['plan', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
       qc.invalidateQueries({ queryKey: ['roster', planId] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -226,7 +276,9 @@ export function useApplySuggestion(planId) {
       qc.invalidateQueries({ queryKey: ['roster', planId] });
       qc.invalidateQueries({ queryKey: ['coverage', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
       qc.invalidateQueries({ queryKey: ['leaves'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -255,6 +307,8 @@ export function useApplyRepair(planId) {
       qc.invalidateQueries({ queryKey: ['roster', planId] });
       qc.invalidateQueries({ queryKey: ['coverage', planId] });
       qc.invalidateQueries({ queryKey: ['issues', planId] });
+      qc.invalidateQueries({ queryKey: ['grouped-issues', planId] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
