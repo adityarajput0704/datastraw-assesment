@@ -50,6 +50,15 @@ def create_employee(
     write_audit(db, ctx.role, "employee.create", {"id": emp.id, "code": emp.code})
     db.commit()
     db.refresh(emp)
+    from app.models.roster import RosterPlan
+    from app.models.enums import PlanStatus
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = [
+        m for m in db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    ]
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="team member updated", actor=ctx.role, affected_employee_ids={emp.id})
     return emp
 
 
@@ -79,6 +88,15 @@ def update_employee(
     )
     db.commit()
     db.refresh(emp)
+    from app.models.roster import RosterPlan
+    from app.models.enums import PlanStatus
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = [
+        m for m in db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    ]
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="team member updated", actor=ctx.role, affected_employee_ids={emp.id})
     return emp
 
 
@@ -96,6 +114,15 @@ def soft_delete_employee(
     write_audit(db, ctx.role, "employee.deactivate", {"id": employee_id})
     db.commit()
     db.refresh(emp)
+    from app.models.roster import RosterPlan
+    from app.models.enums import PlanStatus
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = [
+        m for m in db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    ]
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="team member updated", actor=ctx.role, affected_employee_ids={emp.id})
     return emp
 
 

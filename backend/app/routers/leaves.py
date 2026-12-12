@@ -1,3 +1,5 @@
+import datetime as dt
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -86,6 +88,25 @@ def create_leave(
     )
     db.commit()
     db.refresh(leave)
+    from app.services.autopilot_service import on_domain_change_event
+
+    months: set[str] = set()
+    cur = leave.start_date
+    while cur <= leave.end_date:
+        months.add(f"{cur.year:04d}-{cur.month:02d}")
+        cur += dt.timedelta(days=1)
+    dates = {
+        leave.start_date + dt.timedelta(days=i)
+        for i in range((leave.end_date - leave.start_date).days + 1)
+    }
+    on_domain_change_event(
+        db,
+        months,
+        trigger_reason="leave request",
+        actor=ctx.role,
+        affected_employee_ids={leave.employee_id},
+        affected_dates=dates,
+    )
     return leave
 
 
@@ -150,4 +171,23 @@ def update_leave(
     )
     db.commit()
     db.refresh(leave)
+    from app.services.autopilot_service import on_domain_change_event
+
+    months: set[str] = set()
+    cur = leave.start_date
+    while cur <= leave.end_date:
+        months.add(f"{cur.year:04d}-{cur.month:02d}")
+        cur += dt.timedelta(days=1)
+    dates = {
+        leave.start_date + dt.timedelta(days=i)
+        for i in range((leave.end_date - leave.start_date).days + 1)
+    }
+    on_domain_change_event(
+        db,
+        months,
+        trigger_reason="leave request",
+        actor=ctx.role,
+        affected_employee_ids={leave.employee_id},
+        affected_dates=dates,
+    )
     return leave

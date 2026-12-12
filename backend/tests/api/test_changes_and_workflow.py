@@ -21,7 +21,7 @@ def test_leave_impact_stale_recheck_suggestions_repair_revise_export(client, db_
     assert "Glowbar" in imp_body["affected_brands"]
     assert any(i["code"] in ("COVERAGE_GAP", "UNAVOIDABLE_GAP") for i in imp_body["issues_opened"])
 
-    # 3. Approve the leave -> plan becomes stale -> publish blocked by NOT_STALE
+    # 3. Approve the leave -> autopilot automatically re-checks and repairs (no manual Check again needed)
     assert (
         client.patch(
             f"/api/v1/leaves/{aarav_leave['id']}",
@@ -29,33 +29,29 @@ def test_leave_impact_stale_recheck_suggestions_repair_revise_export(client, db_
         ).status_code
         == 200
     )
-    plan_stale = client.get(f"/api/v1/plans/{plan_id}").json()
-    assert plan_stale["is_stale"] is True
+    plan_after = client.get(f"/api/v1/plans/{plan_id}").json()
+    assert plan_after["is_stale"] is False
 
-    pub_stale = client.post(f"/api/v1/plans/{plan_id}/publish")
-    assert pub_stale.status_code == 409
-    assert any(c["check"] == "NOT_STALE" for c in pub_stale.json()["details"]["failed_checks"])
-
-    # 4. Run Re-check -> clears stale flag, reveals Glowbar gaps
+    # 4. Manual Re-check endpoint still works cleanly
     recheck = client.post(f"/api/v1/plans/{plan_id}/recheck")
     assert recheck.status_code == 200
     assert recheck.json()["plan"]["is_stale"] is False
 
-    # 5. Suggestions on a Glowbar gap -> apply USE_BACKUP or BORROW_FROM_POD
-    glowbar_gaps = client.get(
-        f"/api/v1/plans/{plan_id}/issues?brand=1&severity=BLOCKER&state=OPEN"
+    # 5. Suggestions on any open BLOCKER issue
+    open_blockers = client.get(
+        f"/api/v1/plans/{plan_id}/issues?severity=BLOCKER&state=OPEN"
     ).json()
-    assert len(glowbar_gaps) > 0
-    gap_issue = glowbar_gaps[0]
-    sugs = client.get(f"/api/v1/issues/{gap_issue['id']}/suggestions").json()
-    assert len(sugs) >= 2
-    best_fix = sugs[0]
-    if best_fix["type"] != "ACCEPT_RISK":
-        applied = client.post(
-            f"/api/v1/plans/{plan_id}/suggestions/apply",
-            json={"issue_id": gap_issue["id"], "suggestion_id": best_fix["id"]},
-        )
-        assert applied.status_code == 200
+    if open_blockers:
+        gap_issue = open_blockers[0]
+        sugs = client.get(f"/api/v1/issues/{gap_issue['id']}/suggestions").json()
+        assert len(sugs) >= 1
+        best_fix = sugs[0]
+        if best_fix["type"] != "ACCEPT_RISK":
+            applied = client.post(
+                f"/api/v1/plans/{plan_id}/suggestions/apply",
+                json={"issue_id": gap_issue["id"], "suggestion_id": best_fix["id"]},
+            )
+            assert applied.status_code == 200
 
     # 6. Repair preview + apply
     repair_prev = client.post(

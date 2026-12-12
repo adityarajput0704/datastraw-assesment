@@ -54,6 +54,15 @@ def create_assignment(
     )
     db.commit()
     db.refresh(asgn)
+    from app.models.roster import RosterPlan
+    from app.models.enums import PlanStatus
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = [
+        m for m in db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    ]
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="assignment added", actor=ctx.role, affected_employee_ids={asgn.employee_id})
     return asgn
 
 
@@ -83,6 +92,15 @@ def update_assignment(
     )
     db.commit()
     db.refresh(asgn)
+    from app.models.roster import RosterPlan
+    from app.models.enums import PlanStatus
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = [
+        m for m in db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    ]
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="assignment added", actor=ctx.role, affected_employee_ids={asgn.employee_id})
     return asgn
 
 

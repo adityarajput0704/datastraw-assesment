@@ -176,6 +176,15 @@ def create_coverage_rule(
     )
     db.commit()
     db.refresh(rule)
+    from app.models.enums import PlanStatus
+    from app.models.roster import RosterPlan
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = list(
+        db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    )
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="coverage rule updated", actor=ctx.role)
     return rule
 
 
@@ -197,6 +206,15 @@ def update_coverage_rule(
     )
     db.commit()
     db.refresh(rule)
+    from app.models.enums import PlanStatus
+    from app.models.roster import RosterPlan
+    from app.services.autopilot_service import on_domain_change_event
+
+    draft_months = list(
+        db.execute(select(RosterPlan.month).where(RosterPlan.status == PlanStatus.DRAFT).distinct()).scalars().all()
+    )
+    if draft_months:
+        on_domain_change_event(db, draft_months, trigger_reason="coverage rule updated", actor=ctx.role)
     return rule
 
 
@@ -239,6 +257,15 @@ def create_holiday(
     )
     db.commit()
     db.refresh(hol)
+    from app.services.autopilot_service import on_domain_change_event
+
+    on_domain_change_event(
+        db,
+        [f"{hol.date.year:04d}-{hol.date.month:02d}"],
+        trigger_reason="public holiday added",
+        actor=ctx.role,
+        affected_dates={hol.date},
+    )
     return hol
 
 

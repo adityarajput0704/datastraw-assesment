@@ -125,9 +125,16 @@ def execute_generation_job(job_id: int, bind) -> None:
         snapshot = build_snapshot(db, job.month, override_settings=override_settings or None)
         preflight = run_preflight(snapshot)
         solver_res = solve_roster(snapshot)
-        covered_entries, covered_cov = auto_cover_gaps(
-            snapshot, solver_res.entries, list(solver_res.coverage)
-        )
+
+        from app.services.autopilot_service import get_automation_level, run_autopilot_on_plan
+
+        auto_lvl = get_automation_level(db)
+        if auto_lvl >= 2:
+            covered_entries, covered_cov = auto_cover_gaps(
+                snapshot, solver_res.entries, list(solver_res.coverage)
+            )
+        else:
+            covered_entries, covered_cov = solver_res.entries, list(solver_res.coverage)
         issues = validate(snapshot, covered_entries, covered_cov)
 
         max_ver = db.execute(
@@ -204,6 +211,8 @@ def execute_generation_job(job_id: int, bind) -> None:
         }
         job.finished_at = datetime.now(timezone.utc)
         db.commit()
+        if auto_lvl >= 2:
+            run_autopilot_on_plan(db, plan, trigger_reason="initial build", actor=params.get("actor", "SYSTEM"))
         logger.info("Generated plan %s for %s in %sms", plan.id, job.month, stats.get("solve_time_ms"))
     except SolverFailedError as exc:
         db.rollback()

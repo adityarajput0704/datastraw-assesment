@@ -613,6 +613,51 @@ export default function Setup() {
                 className="w-32 rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
               />
             </label>
+
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                Automation level
+              </span>
+              <span className="block text-xs text-[#2A1A19]/70 mb-1.5">
+                How much the system fixes on its own before asking you.
+              </span>
+              <select
+                value={Number(currentSettings.automation_level ?? 2)}
+                onChange={(e) =>
+                  setSettingsDraft({
+                    ...currentSettings,
+                    automation_level: Number(e.target.value),
+                  })
+                }
+                className="w-full rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
+              >
+                <option value={1}>Suggest only — wait for me to approve every fix</option>
+                <option value={2}>Auto-apply safe fixes (recommended)</option>
+                <option value={3}>Full autopilot until final approval</option>
+              </select>
+            </label>
+
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                Build next month&apos;s draft early (days before month start)
+              </span>
+              <span className="block text-xs text-[#2A1A19]/70 mb-1.5">
+                Default: 10 days before the 1st of next month.
+              </span>
+              <input
+                type="number"
+                min="1"
+                max="28"
+                value={currentSettings.auto_build_days_before_month ?? 10}
+                onChange={(e) =>
+                  setSettingsDraft({
+                    ...currentSettings,
+                    auto_build_days_before_month: Number(e.target.value),
+                  })
+                }
+                className="w-32 rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
+              />
+            </label>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-[#2A1A19]">

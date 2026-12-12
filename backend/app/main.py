@@ -52,7 +52,11 @@ async def lifespan(_app: FastAPI):
             seed_if_empty()
         except Exception:
             logging.getLogger(__name__).exception("Startup seeding skipped or failed")
+    from app.services.scheduler import shutdown_scheduler, start_scheduler
+
+    start_scheduler()
     yield
+    shutdown_scheduler()
 
 
 def create_app() -> FastAPI:
