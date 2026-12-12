@@ -8,11 +8,19 @@ from sqlalchemy.orm import Session
 
 from app.errors import AppError
 from app.models.enums import EntryStatus, IssueSeverity, IssueState, JobStatus, PlanStatus
-from app.models.roster import Issue, RosterEntry, RosterPlan, SolverJob
+from app.models.organization import Pod
+from app.models.roster import Issue, PodApproval, RosterEntry, RosterPlan, SolverJob
 from app.models.staffing import CompOffLedger
 from app.repositories.snapshot_repo import build_snapshot, load_plan_entries_and_coverage
 from app.services.audit import write_audit
-from app.services.permissions import ROLE_ALIASES, ROLE_OPS_MANAGER
+from app.services.permissions import (
+    ROLE_ALIASES,
+    ROLE_OPS_MANAGER,
+    ActorContext,
+    require_not_team_member,
+    require_ops_manager,
+    require_pod_access,
+)
 from app.services.issue_service import apply_reconciliation_to_db
 from app.services.month_guard import ensure_editable_month
 
@@ -30,9 +38,9 @@ def publish_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
 
     failed_checks: list[dict[str, str]] = []
 
-    if plan.status != PlanStatus.DRAFT:
+    if plan.status not in (PlanStatus.DRAFT, PlanStatus.REVIEW, PlanStatus.READY):
         failed_checks.append(
-            {"check": "PLAN_IS_DRAFT", "message": f"Plan is {plan.status.value}, not DRAFT."}
+            {"check": "PLAN_IS_DRAFT", "message": f"Plan is {plan.status.value}, not editable."}
         )
 
     running_job = db.execute(
@@ -165,4 +173,82 @@ def publish_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
         "published_at": plan.published_at,
         "holiday_credits_added": credits_added,
         "revision_changes_by_employee": revision_diff_summary,
+    }
+
+
+def submit_for_review(db: Session, plan: RosterPlan, ctx: ActorContext) -> dict[str, Any]:
+    """Move a DRAFT plan to REVIEW so team leads can approve their teams."""
+    require_ops_manager(ctx, "Only the Operations Manager can submit a draft for team review.")
+    ensure_editable_month(plan.month)
+    if plan.status != PlanStatus.DRAFT:
+        raise AppError("PLAN_NOT_DRAFT", f"Plan is {plan.status.value}, not DRAFT.", 409)
+    plan.status = PlanStatus.REVIEW
+    write_audit(db, ctx.role, "plan.submit_review", {"plan_id": plan.id, "month": plan.month}, plan_id=plan.id)
+
+    from app.services.inbox_service import create_notification
+
+    pods = db.execute(select(Pod)).scalars().all()
+    for p in pods:
+        create_notification(
+            db,
+            recipient_role="POD_LEAD",
+            pod_id=p.id,
+            title=f"{plan.month} roster ready for your team review",
+            message=f"Please review and approve Team {p.name}'s schedule for {plan.month}.",
+            action_url="/",
+        )
+    db.commit()
+    return {"plan_id": plan.id, "status": plan.status.value}
+
+
+def approve_pod_roster(db: Session, plan: RosterPlan, pod_id: int, ctx: ActorContext) -> dict[str, Any]:
+    """Approve a pod's roster. Pod leads approve their own pod; Ops Manager can approve any pod."""
+    require_not_team_member(ctx, "Team members cannot approve team rosters.")
+    require_pod_access(ctx, pod_id, "You can only approve your own team's roster.")
+    ensure_editable_month(plan.month)
+    if plan.status not in (PlanStatus.DRAFT, PlanStatus.REVIEW, PlanStatus.READY):
+        raise AppError("PLAN_NOT_EDITABLE", f"Plan is {plan.status.value} and cannot be approved.", 409)
+
+    pod = db.get(Pod, pod_id)
+    if not pod:
+        raise AppError("POD_NOT_FOUND", f"Pod {pod_id} not found", 404)
+
+    existing = db.execute(
+        select(PodApproval).where(PodApproval.plan_id == plan.id, PodApproval.pod_id == pod_id)
+    ).scalar_one_or_none()
+    if existing is None:
+        db.add(PodApproval(plan_id=plan.id, pod_id=pod_id, approved_by=ctx.role))
+        db.flush()
+
+    all_pods = db.execute(select(Pod)).scalars().all()
+    approved_pod_ids = set(
+        db.execute(select(PodApproval.pod_id).where(PodApproval.plan_id == plan.id)).scalars().all()
+    )
+    all_approved = len(all_pods) > 0 and all(p.id in approved_pod_ids for p in all_pods)
+    if all_approved and plan.status in (PlanStatus.DRAFT, PlanStatus.REVIEW):
+        plan.status = PlanStatus.READY
+        from app.services.inbox_service import create_notification
+
+        create_notification(
+            db,
+            recipient_role="OPS_MANAGER",
+            title=f"All teams approved {plan.month} roster",
+            message=f"All teams have approved {plan.month}. Ready to publish.",
+            action_url="/",
+        )
+
+    write_audit(
+        db,
+        ctx.role,
+        "plan.pod_approved",
+        {"plan_id": plan.id, "pod_id": pod_id, "pod_name": pod.name, "plan_status": plan.status.value},
+        plan_id=plan.id,
+    )
+    db.commit()
+    return {
+        "plan_id": plan.id,
+        "pod_id": pod_id,
+        "pod_name": pod.name,
+        "plan_status": plan.status.value,
+        "all_approved": all_approved,
     }

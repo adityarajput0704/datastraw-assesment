@@ -1363,3 +1363,18 @@ These are drafted so they can be pasted into the README and refined after the bu
 ## 21. Approach Note (for the email, 2 to 3 sentences)
 
 The system separates what a brand needs (operating calendar and coverage rules per process) from what an employee does (a daily work or off entry), and generates the roster with an OR-Tools CP-SAT model that treats coverage, weekly offs and preferences as tiered constraints. An independent validation engine recomputes coverage and flags every gap with its cause and ranked fixes, so the manager can edit, repair locally after a leave, and publish only when blockers are resolved or consciously accepted. The stack is Python and FastAPI on the back end with a JavaScript React front end, deployed as a single container with seeded sample data.
+
+
+---
+
+## 20. Autopilot, Roles & Approval Workflow (Implemented Extension)
+
+- **Roles & Scoping (`X-Role`, `X-Employee-Id`, `X-Pod-Id`):**
+  - `TEAM_MEMBER`: views own schedule, previews and submits own leave requests.
+  - `POD_LEAD`: views own pod's schedule, approves own pod's leave requests and pod roster, edits own pod's draft shifts.
+  - `OPS_MANAGER`: full access including `automation_level`, setup, accepting unfixed risks, approving any pod, and publishing.
+- **Autopilot Engine & APScheduler (`Asia/Kolkata`):**
+  - `automation_level` (`1` Suggest only, `2` Auto-apply safe fixes [default], `3` Full autopilot until approval).
+  - Domain mutations (leaves, assignments, employees, holidays, coverage rules) automatically re-check and repair affected plans; mutations after `PUBLISHED` automatically create a revised `REVIEW` draft while keeping `PUBLISHED` official.
+  - Daily APScheduler job (`SQLAlchemyJobStore`) auto-builds next month's draft within `auto_build_days_before_month` (default `10`), re-checks stale plans, and sends in-app notifications.
+- **Plan Lifecycle:** `DRAFT -> REVIEW -> READY -> PUBLISHED -> ARCHIVED` with per-pod `PodApproval` records and `"Approve and publish"` on the `"Needs your decision"` Approvals Inbox.

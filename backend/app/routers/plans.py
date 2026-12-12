@@ -158,3 +158,65 @@ def get_plan_coverage(
         allowed_brands = pod_brand_ids(db, ctx.pod_id)
         result["coverage"] = [c for c in result["coverage"] if c["brand_id"] in allowed_brands]
     return result
+
+
+@router.post("/plans/{plan_id}/submit")
+def submit_plan_for_review(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    plan = db.get(RosterPlan, plan_id)
+    if not plan:
+        raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
+    from app.services.publish_service import submit_for_review
+
+    return submit_for_review(db, plan, ctx)
+
+
+@router.post("/plans/{plan_id}/pods/{pod_id}/approve")
+def approve_plan_pod(
+    plan_id: int,
+    pod_id: int,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    plan = db.get(RosterPlan, plan_id)
+    if not plan:
+        raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
+    from app.services.publish_service import approve_pod_roster
+
+    return approve_pod_roster(db, plan, pod_id, ctx)
+
+
+@router.get("/plans/{plan_id}/approvals")
+def list_plan_approvals(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    require_not_team_member(ctx, "Team members cannot view team approval status.")
+    plan = db.get(RosterPlan, plan_id)
+    if not plan:
+        raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
+    from app.models.organization import Pod
+    from app.models.roster import PodApproval
+
+    pods = db.execute(select(Pod).order_by(Pod.id)).scalars().all()
+    approvals = {
+        a.pod_id: a
+        for a in db.execute(select(PodApproval).where(PodApproval.plan_id == plan_id)).scalars().all()
+    }
+    return {
+        "plan_id": plan.id,
+        "status": plan.status.value,
+        "pods": [
+            {
+                "pod_id": p.id,
+                "pod_name": p.name,
+                "approved": p.id in approvals,
+                "approved_by": approvals[p.id].approved_by if p.id in approvals else None,
+            }
+            for p in pods
+        ],
+    }

@@ -232,12 +232,38 @@ def on_domain_change_event(
             continue
         plan = db.execute(
             select(RosterPlan)
-            .where(RosterPlan.month == month, RosterPlan.status == PlanStatus.DRAFT)
+            .where(
+                RosterPlan.month == month,
+                RosterPlan.status.in_([PlanStatus.DRAFT, PlanStatus.REVIEW, PlanStatus.READY]),
+            )
             .order_by(RosterPlan.version.desc())
             .limit(1)
         ).scalar_one_or_none()
         if plan is None:
-            continue
+            published = db.execute(
+                select(RosterPlan)
+                .where(RosterPlan.month == month, RosterPlan.status == PlanStatus.PUBLISHED)
+                .order_by(RosterPlan.version.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if published is None:
+                continue
+            from app.services.change_service import revise_plan
+            from app.services.inbox_service import create_notification
+
+            rev_summary = revise_plan(db, published, actor=actor)
+            plan = db.get(RosterPlan, rev_summary["id"])
+            if plan is None:
+                continue
+            plan.status = PlanStatus.REVIEW
+            db.flush()
+            create_notification(
+                db,
+                recipient_role="OPS_MANAGER",
+                title=f"{month} schedule updated for review",
+                message=f"A change ({trigger_reason}) created a revised {month} draft for review. The published schedule remains official.",
+                action_url="/",
+            )
 
         recheck_res = recheck_plan(db, plan, actor=actor)
 
