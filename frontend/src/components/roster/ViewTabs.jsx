@@ -2,11 +2,15 @@ import React from 'react';
 import PropTypes from 'prop-types';
 
 const VIEWS = [
-  { id: 'company', label: 'Everyone (by Team)' },
-  { id: 'pod', label: 'One Team' },
-  { id: 'brand', label: 'One Brand' },
-  { id: 'process', label: 'One Process' },
-  { id: 'employee', label: 'One Person' },
+  { id: 'company', label: 'Everyone (by team)' },
+  { id: 'pod', label: 'One team' },
+  { id: 'brand', label: 'One client' },
+  {
+    id: 'process',
+    label: 'One process',
+    hint: 'A process is a type of work for a client, for example Customer Support',
+  },
+  { id: 'employee', label: 'One person' },
 ];
 
 export default function ViewTabs({
@@ -26,6 +30,7 @@ export default function ViewTabs({
           <button
             key={v.id}
             type="button"
+            title={v.hint}
             onClick={() => onViewChange(v.id)}
             className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
               view === v.id
@@ -40,12 +45,12 @@ export default function ViewTabs({
 
       {view === 'pod' && (
         <select
-          aria-label="Select pod"
+          aria-label="Select team"
           value={filters.podId}
           onChange={(e) => onFilterChange({ podId: e.target.value })}
           className="rounded-md border border-[#A5A79B] bg-white px-2.5 py-1.5 text-sm text-[#2A1A19]"
         >
-          <option value="">All Teams</option>
+          <option value="">All teams</option>
           {pods.map((p) => (
             <option key={p.id} value={String(p.id)}>
               Team {p.name}
@@ -56,12 +61,12 @@ export default function ViewTabs({
 
       {view === 'brand' && (
         <select
-          aria-label="Select brand"
+          aria-label="Select client"
           value={filters.brandId}
           onChange={(e) => onFilterChange({ brandId: e.target.value })}
           className="rounded-md border border-[#A5A79B] bg-white px-2.5 py-1.5 text-sm text-[#2A1A19]"
         >
-          <option value="">Choose Brand</option>
+          <option value="">Choose client</option>
           {brands.map((b) => (
             <option key={b.id} value={String(b.id)}>
               {b.name}
@@ -77,7 +82,7 @@ export default function ViewTabs({
           onChange={(e) => onFilterChange({ processId: e.target.value })}
           className="rounded-md border border-[#A5A79B] bg-white px-2.5 py-1.5 text-sm text-[#2A1A19]"
         >
-          <option value="">Choose Process</option>
+          <option value="">Choose process</option>
           {processes.map((p) => (
             <option key={p.id} value={String(p.id)}>
               {p.name}
@@ -88,15 +93,15 @@ export default function ViewTabs({
 
       {view === 'employee' && (
         <select
-          aria-label="Select employee"
+          aria-label="Select person"
           value={filters.employeeId}
           onChange={(e) => onFilterChange({ employeeId: e.target.value })}
           className="rounded-md border border-[#A5A79B] bg-white px-2.5 py-1.5 text-sm text-[#2A1A19]"
         >
-          <option value="">Choose Person</option>
+          <option value="">Choose person</option>
           {employees.map((e) => (
             <option key={e.id} value={String(e.id)}>
-              {e.code} — {e.name}
+              {e.name}
             </option>
           ))}
         </select>

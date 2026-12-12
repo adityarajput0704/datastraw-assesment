@@ -19,12 +19,12 @@ export default function CoverageStrip({ days, coverage, maxRows = 12 }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-          Coverage Strip (Supply / Required)
+        <h3 className="text-xs font-semibold text-[#590907]">
+          Daily client coverage (working / needed)
         </h3>
         {hiddenCount > 0 && (
-          <span className="text-xs text-slate-400">
-            Showing {processList.length} of {byProc.size} processes (filter by Brand or Process to narrow)
+          <span className="text-xs text-[#2A1A19]/65">
+            Showing {processList.length} of {byProc.size} work types (filter by client or process above to narrow)
           </span>
         )}
       </div>
@@ -54,8 +54,8 @@ export default function CoverageStrip({ days, coverage, maxRows = 12 }) {
                     .map((e) => `${e.name} (${e.status})`)
                     .join(', ');
                   const title = isGap
-                    ? `GAP ${cell.supply}/${cell.required}. Off: ${offNames || 'None'}`
-                    : `${cell.process}: ${cell.supply}/${cell.required}`;
+                    ? `${cell.process}: ${cell.supply} working, ${cell.required} needed.${offNames ? ` Off: ${offNames}` : ''}`
+                    : `${cell.process}: ${cell.supply} working, ${cell.required} needed`;
                   return (
                     <td
                       key={day.date}

@@ -3,42 +3,76 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import CoverageStrip from './CoverageStrip.jsx';
+import Legend from '../common/Legend.jsx';
 import RosterGrid from './RosterGrid.jsx';
 import ViewTabs from './ViewTabs.jsx';
 
 const sampleRoster = {
   plan_id: 1,
-  month: '2026-03',
+  month: '2026-12',
   view: 'company',
   days: [
-    { date: '2026-03-01', weekday: 6, is_weekend: true, holiday: null },
-    { date: '2026-03-02', weekday: 0, is_weekend: false, holiday: null },
-    { date: '2026-03-04', weekday: 2, is_weekend: false, holiday: 'Holi' },
+    { date: '2026-12-01', weekday: 1, is_weekend: false, holiday: null },
+    { date: '2026-12-02', weekday: 2, is_weekend: false, holiday: null },
+    { date: '2026-12-25', weekday: 4, is_weekend: false, holiday: 'Christmas' },
   ],
   rows: [
     {
       employee: { id: 2, code: 'E002', name: 'Aarav', pod: 'Alpha', role: 'AGENT' },
       cells: [
         {
-          date: '2026-03-01',
+          date: '2026-12-01',
           status: 'WEEKLY_OFF',
           locked: true,
           call_in: false,
           source: 'MANUAL',
           covers: [],
-          issues: [{ id: 10, severity: 'BLOCKER', message: 'Glowbar CS uncovered' }],
+          issues: [{ id: 10, severity: 'BLOCKER', message: 'Glowbar CS has nobody working.' }],
         },
         {
-          date: '2026-03-02',
+          date: '2026-12-02',
           status: 'WORK',
           locked: false,
           call_in: false,
           source: 'AUTO',
           covers: ['Glowbar/CS'],
-          issues: [{ id: 11, severity: 'WARNING', message: 'Streak warning' }],
+          issues: [{ id: 11, severity: 'WARNING', message: 'Long working streak.' }],
         },
         {
-          date: '2026-03-04',
+          date: '2026-12-25',
+          status: 'HOLIDAY_OFF',
+          locked: false,
+          call_in: false,
+          source: 'AUTO',
+          covers: [],
+          issues: [],
+        },
+      ],
+    },
+    {
+      employee: { id: 9, code: 'E009', name: 'Isha', pod: 'Alpha', role: 'FLOATER' },
+      cells: [
+        {
+          date: '2026-12-01',
+          status: 'WORK',
+          locked: false,
+          call_in: false,
+          source: 'AUTO',
+          covers: ['Glowbar/CS'],
+          note: 'Covering Glowbar CS',
+          issues: [],
+        },
+        {
+          date: '2026-12-02',
+          status: 'WORK',
+          locked: false,
+          call_in: false,
+          source: 'AUTO',
+          covers: [],
+          issues: [],
+        },
+        {
+          date: '2026-12-25',
           status: 'HOLIDAY_OFF',
           locked: false,
           call_in: false,
@@ -53,7 +87,7 @@ const sampleRoster = {
     {
       process_id: 1,
       process: 'Glowbar/CS',
-      date: '2026-03-01',
+      date: '2026-12-01',
       required: 1,
       supply: 0,
       state: 'GAP',
@@ -62,7 +96,7 @@ const sampleRoster = {
     {
       process_id: 1,
       process: 'Glowbar/CS',
-      date: '2026-03-02',
+      date: '2026-12-02',
       required: 1,
       supply: 1,
       state: 'OK',
@@ -71,7 +105,7 @@ const sampleRoster = {
     {
       process_id: 1,
       process: 'Glowbar/CS',
-      date: '2026-03-04',
+      date: '2026-12-25',
       required: 0,
       supply: 0,
       state: 'CLOSED',
@@ -80,24 +114,50 @@ const sampleRoster = {
   ],
 };
 
-describe('RosterGrid, CoverageStrip, and ViewTabs', () => {
-  it('renders cell statuses, locks, issue markers, and highlights selected cells', () => {
+describe('RosterGrid, CoverageStrip, Legend, and ViewTabs', () => {
+  it('renders plain tooltips, client sub-labels, Floater badge, and red-dot callback', async () => {
+    const onDotClick = vi.fn();
     render(
       <RosterGrid
         roster={sampleRoster}
-        highlightedCells={[{ employeeId: 2, date: '2026-03-01' }]}
+        highlightedCells={[{ employeeId: 2, date: '2026-12-01' }]}
+        employeeClientsMap={{ 2: 'Glowbar' }}
+        onProblemDotClick={onDotClick}
       />,
     );
 
-    expect(screen.getByText('Pod Alpha')).toBeInTheDocument();
+    expect(screen.getByText('Team Alpha')).toBeInTheDocument();
     expect(screen.getByText('Aarav')).toBeInTheDocument();
-    expect(screen.getByText('Holi')).toBeInTheDocument();
+    expect(screen.getByText('Glowbar')).toBeInTheDocument();
+    expect(screen.getByText('Floater')).toHaveAttribute(
+      'title',
+      'Floaters are backup staff who help other teams.',
+    );
+    expect(screen.getByText('Christmas')).toBeInTheDocument();
     expect(screen.getByText('WO')).toBeInTheDocument();
-    expect(screen.getByText('W')).toBeInTheDocument();
-    expect(screen.getByText('H')).toBeInTheDocument();
+    expect(screen.getByText('W+')).toBeInTheDocument();
     expect(screen.getByLabelText('Locked')).toBeInTheDocument();
-    expect(screen.getByTestId('issue-marker-blocker')).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/Aarav works on Wed 2 Dec\. Covers Glowbar CS\./i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('issue-marker-blocker'));
+    expect(onDotClick).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('issue-marker-warning')).toBeInTheDocument();
+  });
+
+  it('renders all 9 legend items in plain English', () => {
+    render(<Legend />);
+    expect(screen.getByText('Working')).toBeInTheDocument();
+    expect(screen.getByText('Weekly off')).toBeInTheDocument();
+    expect(screen.getByText('Client closed')).toBeInTheDocument();
+    expect(screen.getByText('Public holiday')).toBeInTheDocument();
+    expect(screen.getByText('Approved leave')).toBeInTheDocument();
+    expect(screen.getByText('Comp-off day')).toBeInTheDocument();
+    expect(screen.getByText('Not employed')).toBeInTheDocument();
+    expect(screen.getByText('Covering another client')).toBeInTheDocument();
+    expect(screen.getByText('Locked by you')).toBeInTheDocument();
+    expect(screen.getByText('Problem on this day')).toBeInTheDocument();
   });
 
   it('renders CoverageStrip with GAP and OK states', () => {
@@ -108,7 +168,7 @@ describe('RosterGrid, CoverageStrip, and ViewTabs', () => {
     expect(okCell).toHaveAttribute('data-cov-state', 'OK');
   });
 
-  it('switches views via ViewTabs', async () => {
+  it('switches views via ViewTabs using plain labels', async () => {
     const onViewChange = vi.fn();
     render(
       <ViewTabs
@@ -123,7 +183,12 @@ describe('RosterGrid, CoverageStrip, and ViewTabs', () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'One Team' }));
+    expect(screen.getByRole('button', { name: 'One client' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'One process' })).toHaveAttribute(
+      'title',
+      'A process is a type of work for a client, for example Customer Support',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'One team' }));
     expect(onViewChange).toHaveBeenCalledWith('pod');
   });
 });
