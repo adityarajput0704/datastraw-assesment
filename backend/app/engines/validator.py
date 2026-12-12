@@ -334,7 +334,7 @@ def validate(
                 issues.append(
                     _make_issue(
                         code="PROCESS_UNSTAFFED",
-                        severity="BLOCKER",
+                        severity="BLOCKER" if supply < req else "INFO",
                         level="COVERAGE",
                         fingerprint=f"PROCESS_UNSTAFFED:p:{proc.id}:d:{d.isoformat()}",
                         date=d,
@@ -352,7 +352,7 @@ def validate(
                 issues.append(
                     _make_issue(
                         code="PROCESS_UNDERSTAFFED",
-                        severity="BLOCKER",
+                        severity="BLOCKER" if supply < req else "INFO",
                         level="COVERAGE",
                         fingerprint=f"PROCESS_UNDERSTAFFED:p:{proc.id}:d:{d.isoformat()}",
                         date=d,

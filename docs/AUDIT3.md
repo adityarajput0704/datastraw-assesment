@@ -21,3 +21,10 @@
 2. `BACKUP_OVERALLOCATED` (`15` blockers) is a false positive: a `FLOATER` covering all work types of **1 client** (`CS, ACC, NDR`) covers 3 processes on 1 client, which is valid by rule.
 3. `EMPLOYEE_UNASSIGNED` (`2` warnings) is a false positive for `FLOATER`s, whose job is to float across clients rather than hold static `PRIMARY` assignments.
 4. `Crestline ACC` and `Vikram: Backup covering too many processes` had `recommended_fix = None` (`rec_fix=False`), leaving the user with no one-click fix.
+
+## 4. Step 1 Breakdown of the 86 Blockers (`2027-01`, seed `1`)
+- `Total BLOCKER OPEN issues: 86 | Already covered by relief: 86`
+  - `PROCESS_UNSTAFFED | Crestline ACC`: 24 days (`2027-01-02 .. 2027-01-30`) — all 24 covered by relief
+  - `PROCESS_UNSTAFFED | Skyline ACC`: 31 days (`2027-01-01 .. 2027-01-31`) — all 31 covered by relief
+  - `PROCESS_UNSTAFFED | Skyline CS`: 31 days (`2027-01-01 .. 2027-01-31`) — all 31 covered by relief
+- **Root Cause:** `validator.py` emits `PROCESS_UNSTAFFED` as a per-day `BLOCKER` even when `supply >= required` via relief.
