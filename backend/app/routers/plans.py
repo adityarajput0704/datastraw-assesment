@@ -189,6 +189,20 @@ def approve_plan_pod(
     return approve_pod_roster(db, plan, pod_id, ctx)
 
 
+@router.get("/staffing-check")
+def get_staffing_check(
+    month: str = Query(default_factory=current_month),
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    require_not_team_member(ctx, "Team members cannot view staffing capacity checks.")
+    from app.engines.capacity import compute_staffing_check
+    from app.repositories.snapshot_repo import build_snapshot
+
+    snap = build_snapshot(db, month)
+    return compute_staffing_check(snap)
+
+
 @router.get("/plans/{plan_id}/summary")
 def get_plan_summary(
     plan_id: int,
