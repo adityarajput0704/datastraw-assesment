@@ -98,10 +98,3 @@ def update_leave(
     db.commit()
     db.refresh(leave)
     return leave
-
-
-@router.post("/{leave_id}/impact")
-def get_leave_impact(leave_id: int, db: Session = Depends(get_db)):
-    from app.services.change_service import preview_leave_impact
-
-    return preview_leave_impact(db, leave_id)

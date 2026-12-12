@@ -196,7 +196,7 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         # Pod Charlie (9)
         ("E019", "Sneha", "Charlie", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
         ("E020", "Riya", "Charlie", EmployeeRole.AGENT, ["CS", "ACC"], [6], None, None),
-        ("E021", "Aditya", "Charlie", EmployeeRole.AGENT, ["CS", "NDR"], [], None, date(2026, 12, 18)),
+        ("E021", "Aditya", "Charlie", EmployeeRole.AGENT, ["CS", "ACC"], [], None, date(2026, 12, 18)),
         ("E022", "Naina", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
         ("E023", "Karan", "Charlie", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [0], None, None),
         ("E024", "Pooja", "Charlie", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
@@ -316,11 +316,12 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     for bname, bcode, pname, owner_code, backup_code, prio in single_365_specs:
         if bcode == "KINE":
             pts = [("OTHER", cp_365, prio)]
-        elif bcode == "SKYL":
+        elif bcode == "VELO":
             pts = [("CS", cp_365, prio)]
         elif bcode == "PURE":
             pts = [("CS", cp_365, prio)]
         else:
+            # NovaCare CS+ACC; Skyline CS+ACC (Aditya leaves 18 Dec, no backup)
             pts = [("CS", cp_365, prio), ("ACC", cp_365, ProcessPriority.NORMAL)]
         b, ps = add_brand_and_procs(bname, bcode, pname, pts)
         all_brands[bcode] = (b, ps)
@@ -414,13 +415,13 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     )
     all_brands["CRST"] = (b, ps)
     assign("E014", ps["CS"], AssignmentType.PRIMARY)
-    # Deliberate SETUP problem: Crestline ACC has nobody assigned!
-    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 12, 16))  # mid-month joiner Om
-    assign("E010", ps["CS"], AssignmentType.BACKUP)  # Pod Lead Arjun backs up Crestline CS
-    assign("E010", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))  # Cover Om's off once joined
-    assign("E018", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
-    assign("E014", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
-    assign("E011", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
+    # Deliberate SETUP problem: Crestline ACC has nobody assigned.
+    assign("E014", ps["NDR"], AssignmentType.PRIMARY)  # Tara covers NDR so the joiner does not create extra gaps
+    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 12, 16))  # Om joins mid-month
+    assign("E010", ps["CS"], AssignmentType.BACKUP)
+    assign("E010", ps["NDR"], AssignmentType.BACKUP)
+    assign("E018", ps["NDR"], AssignmentType.BACKUP)
+    assign("E011", ps["NDR"], AssignmentType.BACKUP)
 
     # Brand 27: MapleRun (CS + ACC + RET, daily ex hol)
     b, ps = add_brand_and_procs(
@@ -478,7 +479,9 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     )
     all_brands["APEX"] = (b, ps)
     assign("E003", ps["CS"], AssignmentType.PRIMARY)  # Rohan
-    assign("E008", ps["CS"], AssignmentType.PRIMARY)  # Sana (prefers Monday [0] off -> conflicts with Mon min 2!)
+    assign("E008", ps["CS"], AssignmentType.PRIMARY)  # Sana (prefers Monday off)
+    assign("E001", ps["CS"], AssignmentType.BACKUP)
+    assign("E009", ps["CS"], AssignmentType.BACKUP)
     assign("E008", ps["ACC"], AssignmentType.PRIMARY)
     assign("E007", ps["ACC"], AssignmentType.BACKUP)
     assign("E001", ps["ACC"], AssignmentType.BACKUP)
@@ -503,6 +506,8 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     all_brands["PEAK"] = (b, ps)
     assign("E030", ps["CS"], AssignmentType.PRIMARY)
     assign("E033", ps["CS"], AssignmentType.PRIMARY)
+    assign("E028", ps["CS"], AssignmentType.BACKUP)
+    assign("E036", ps["CS"], AssignmentType.BACKUP)
     assign("E032", ps["RET"], AssignmentType.PRIMARY)
     assign("E034", ps["RET"], AssignmentType.BACKUP)
     assign("E028", ps["RET"], AssignmentType.BACKUP)

@@ -144,6 +144,29 @@ def test_process_unstaffed_and_understaffed():
     assert "PROCESS_UNSTAFFED" not in _codes(validate(snap_under, _entries_for(1, dates), []))
 
 
+def test_leaver_days_emit_unstaffed_issue_for_every_open_day():
+    dates = tuple(dt.date(2026, 12, d) for d in range(16, 23))
+    left_on = dt.date(2026, 12, 18)
+    snap = _base_snapshot(
+        dates=dates,
+        employees={
+            1: EmployeeData(
+                1, "E021", "Aditya", 1, "AGENT", ("CS",), None, None, (), 1, True, dt.date(2025, 1, 1), left_on
+            ),
+        },
+    )
+    entries = _entries_for(1, dates, off_dates={dt.date(2026, 12, 16)})
+    issues = validate(snap, entries, [])
+    after_leave = [d for d in dates if d > left_on]
+    unstaffed_days = {i.date for i in issues if i.code == "PROCESS_UNSTAFFED"}
+    assert set(after_leave) <= unstaffed_days
+    assert all(
+        next(i for i in issues if i.code == "PROCESS_UNSTAFFED" and i.date == d).details.get("cause")
+        == "EMPLOYEE_LEFT"
+        for d in after_leave
+    )
+
+
 def test_work_on_leave_positive_and_negative():
     dates = tuple(dt.date(2026, 3, d) for d in range(2, 9))
     snap = _base_snapshot(

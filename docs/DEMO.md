@@ -1,34 +1,25 @@
-# Demo Script (3–5 Minutes)
+# How to Demo Smart Roster in 4 Minutes
 
 Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **December 2026 (`2026-12`)** dataset (with **November 2026 (`2026-11`)** seeded as a read-only published historical archive).
 
-## 0:00 — Problem & Data Model
-- Open **Dashboard** (`/`) and explain the separation between **brand/process demand** (calendar profiles + coverage rules) and **employee daily schedule** (WORK / off entries).
+## 0:00 — Home Checklist & Build Draft
+- Open **Home** (`/`) and point out the plain-language 3-step checklist (`Check the inputs`, `Build the schedule`, `Fix problems and publish`), status banner (`Draft ready. 7 problems stop you from publishing.`), and `What needs your attention`.
+- Optionally open **Schedule** (`/roster`) → **Build new draft** → **Build draft** to generate a fresh December 2026 draft live in a few seconds.
 
-## 0:30 — Setup & Live Rule Change
-- Open **Setup** (`/setup`) → **Brands** and **Calendars**: show `Glowbar` (`ALWAYS_365`) vs `Urbanloop` (`MON_SAT_EXCEPT_HOLIDAYS`).
-- Open **Assignments**: show `Aarav` (`PRIMARY` on Glowbar CS/ACC/NDR) and `Isha` (`FLOATER` `BACKUP`).
-- Open **Coverage Rules**: show `ApexGear CS` Monday minimum `2` (or add a live coverage rule).
+## 0:45 — Show the Problem Groups
+- Click **Problems** (`/issues`) and walk through **Setup problems (1)** (`Crestline ACC has nobody assigned`) and **Schedule problems (6)** (`Kinetix`, `Skyline`, `Crestline NDR`, `PureLeaf CS`).
+- Point out that every group tells a clear story with plain dates (`Tue 1 Dec`), a recommended **Apply this fix** button, **See other options**, and **Show on schedule**.
 
-## 1:15 — Generate the Monthly Roster
-- Go to **Schedule** (`/roster`), confirm **2026-12** (`Current Month` — or click `▶` to customize future months like `2027-01`, or `◀` to view the read-only `2026-11` archive).
-- You already have a seeded December draft, or click **Generate New Draft** → **Build Schedule** to generate a fresh version via OR-Tools CP-SAT.
-- Switch to **Dashboard** (`/`) to show solver stats and BLOCKER / WARNING / INFO counts.
+## 1:30 — Open Aarav's Leave, See the Impact, Approve and Cover
+- Open **Leaves** (`/leaves`) and find **Aarav's** waiting request (`Mon 14 Dec` – `Wed 16 Dec` on `Glowbar`).
+- Click **See what happens if I approve** — show the plain-English impact summary (`Glowbar CS`, `ACC`, `NDR` uncovered; suggested cover **Isha**).
+- Click **Approve and cover with Isha** to approve the leave, re-check the draft, and assign Isha automatically.
 
-## 1:45 — Walk Through the Five Views
-- On **Roster**, switch across **Company** (grouped by pod), **Pod** (pod lead pinned on top), **Brand** (pick `Glowbar` — sole 365 resource, or `ApexGear` — shared min-2), **Process**, and **Employee**.
-- Point out weekend/holiday shading (`Holi`, `Spring Festival`, `Ram Navami`), status colours, and the **Coverage Strip** below the grid.
+## 2:15 — Fix a Problem & Edit a Cell Manually
+- Return to **Problems** and fix `Crestline ACC` via **Assign someone to Crestline ACC** in **Team & Rules**, and apply one-click recommended fixes on schedule gaps.
+- Open **Schedule** (`/roster`): hover any cell for a full-sentence tooltip, click a red dot to inspect/fix via the slide-over side panel, and click a `W` box to change it to **Weekly off** -> **Save & Lock** (showing the 🔒 lock icon and instant problem update).
 
-## 2:30 — Conflict Detection & Manual Edit
-- Open **Issues** (`/issues`) and expand `Kinetix` (`UNAVOIDABLE_GAP`: sole employee `Zoya` on approved leave, no skilled backup).
-- Return to **Roster**, click a `WORK` cell, flip to `WEEKLY_OFF`, click **Save & Lock** → see the instant delta-validation toast (`Closed ... opened ...`) and the `🔒` lock + red corner marker.
-
-## 3:15 — Leave Flow, What-If Impact, Suggestions & Repair
-- Open **Leaves** (`/leaves`), find `Aarav`'s `PENDING` leave (`2026-12-14` to `2026-12-16`), click **Preview Impact** to see `Glowbar` CS/ACC/NDR gaps before saving, then click **Approve Leave**.
-- Go to **Issues** → click **Re-check Stale Plan**, expand a `Glowbar` gap, click **Show Ranked Suggestions**, and **Apply** `Use backup Isha` (or click **Repair Locally** to review the bounded-region diff in `DiffViewer` before applying).
-
-## 4:15 — Publish Gate & Revised Draft
-- Hover over disabled **Publish Roster** to view remaining blockers.
-- Click **Accept with Reason** on remaining unavoidable gaps, then click **Publish Roster**.
-- On **Roster**, click **Create Revised Draft** to show how published rosters stay official while a new draft is edited, and click **Export CSV**.
-- Open **Audit** (`/audit`) to show the complete chronological change trail.
+## 3:15 — Client Coverage, Leave as is & Publish
+- Open **Client Coverage** (`/coverage`) to show the colour-first client grid (`Show only clients with problems` on by default, `Missing 1` only on gap cells).
+- Back on **Problems**, click **Leave as is** on any remaining unavoidable gap, enter a written reason, and click **Publish**.
+- Open **History** (`/audit`) to show every change logged in plain English sentences.

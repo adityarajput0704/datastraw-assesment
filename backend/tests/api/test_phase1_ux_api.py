@@ -6,10 +6,21 @@ from app.engines.calendar_engine import is_operating, required
 from app.engines.validator import validate
 from app.engines.suggestions import auto_cover_gaps
 from app.engines.snapshot import EntryData, CoverageCellData
+from app.engines.plain_text import classify_issue_kind
 from app.seed import seed_database
 
 
 ISO_DATE_RE = re.compile(r"\b20\d{2}-\d{2}-\d{2}\b")
+
+
+def test_setup_and_schedule_kinds_split_correctly():
+    assert classify_issue_kind("PROCESS_UNSTAFFED", {"cause": "NO_ASSIGNED_STAFF"}) == "SETUP"
+    assert classify_issue_kind("PROCESS_UNDERSTAFFED", {"cause": "INSUFFICIENT_ASSIGNMENTS"}) == "SETUP"
+    assert classify_issue_kind("EMPLOYEE_UNASSIGNED", {}) == "SETUP"
+    assert classify_issue_kind("PROCESS_UNSTAFFED", {"cause": "EMPLOYEE_LEFT"}) == "SCHEDULE"
+    assert classify_issue_kind("COVERAGE_GAP", {"cause": "WEEKLY_OFF"}) == "SCHEDULE"
+    assert classify_issue_kind("UNAVOIDABLE_GAP", {"cause": "LEAVE_BLOCKS"}) == "SCHEDULE"
+    assert classify_issue_kind("PENDING_LEAVE_RISK", {"cause": "PENDING_LEAVE_RISK"}) == "SCHEDULE"
 
 
 def test_seeded_december_problem_groups_and_every_zero_cell_has_issue(client, db_session):
@@ -40,6 +51,17 @@ def test_seeded_december_problem_groups_and_every_zero_cell_has_issue(client, db
         else:
             assert grp["setup_target_tab"] == "Assignments"
             assert grp["setup_action_label"]
+            assert grp["code"] in ("PROCESS_UNSTAFFED", "PROCESS_UNDERSTAFFED", "EMPLOYEE_UNASSIGNED")
+
+    assert any(g["kind"] == "SETUP" and g["brand_name"] == "Crestline" for g in grouped["groups"])
+    sky_left = next(
+        g
+        for g in grouped["groups"]
+        if g["brand_name"] == "Skyline" and g.get("cause") == "EMPLOYEE_LEFT"
+    )
+    assert sky_left["day_count"] > 3
+    dash = client.get("/api/v1/dashboard?month=2026-12").json()
+    assert dash["pending_leaves_count"] >= 1
 
     # Every 0/n coverage cell must belong to an open issue (specifically checking leaver Skyline CS too)
     cov_resp = client.get(f"/api/v1/plans/{plan.id}/coverage")

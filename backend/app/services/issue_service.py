@@ -3,7 +3,7 @@
 import datetime as dt
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.engines.calendar_engine import active_assignments_on, blocking_leave_on, is_employed
@@ -477,7 +477,19 @@ def _build_group_copy(
     dates = sorted({i.date for i in items if i.date is not None})
     dates_text = format_plain_date_list(dates)
     day_word = "1 day" if len(dates) == 1 else f"{len(dates)} days"
-    subject = proc_name or brand_name or emp_name or "This schedule"
+    process_ids = {i.process_id for i in items if i.process_id is not None}
+    if len(process_ids) > 1:
+        subject = brand_name or proc_name or emp_name or "This schedule"
+    else:
+        subject = proc_name or brand_name or emp_name or "This schedule"
+
+    if rep.code == "PENDING_LEAVE_RISK":
+        title = f"{emp_name or 'Someone'}'s pending leave would leave {subject} uncovered ({day_word})"
+        explanation = (
+            f"This leave is not approved yet. If you approve it, {subject} has nobody "
+            f"working on {dates_text}."
+        )
+        return title, explanation
 
     if rep.code == "PROCESS_UNSTAFFED":
         if cause == "EMPLOYEE_LEFT":
@@ -567,7 +579,13 @@ def list_grouped_issues(
     if brand_id is not None:
         stmt = stmt.where(Issue.brand_id == brand_id)
     if not include_info:
-        stmt = stmt.where(Issue.severity.in_([IssueSeverity.BLOCKER, IssueSeverity.WARNING]))
+        # Default cards: publishing blockers plus pending-leave risks the manager must decide.
+        stmt = stmt.where(
+            or_(
+                Issue.severity == IssueSeverity.BLOCKER,
+                Issue.code == "PENDING_LEAVE_RISK",
+            )
+        )
 
     all_issues = db.execute(stmt).scalars().all()
     emps = {e.id: e for e in db.execute(select(Employee)).scalars()}
@@ -588,10 +606,17 @@ def list_grouped_issues(
 
         iss_kind = classify_issue_kind(iss.code, iss.details)
         cause = (iss.details or {}).get("cause", iss.code)
+        collapse_process = iss.code in (
+            "COVERAGE_GAP",
+            "UNAVOIDABLE_GAP",
+            "PROCESS_UNSTAFFED",
+            "PENDING_LEAVE_RISK",
+        ) and cause not in ("NO_ASSIGNED_STAFF", "INSUFFICIENT_ASSIGNMENTS")
+        process_key = None if collapse_process else iss.process_id
         emp_key = iss.employee_id if iss.process_id is None else (
-            iss.employee_id if cause in ("EMPLOYEE_LEFT", "EMPLOYEE_NOT_STARTED", "LEAVE_BLOCKS") else None
+            iss.employee_id if cause in ("EMPLOYEE_LEFT", "EMPLOYEE_NOT_STARTED", "LEAVE_BLOCKS", "PENDING_LEAVE_RISK") else None
         )
-        gkey = (iss_kind, iss.code, cause, iss.brand_id, iss.process_id, emp_key)
+        gkey = (iss_kind, iss.code, cause, iss.brand_id, process_key, emp_key)
         groups_map.setdefault(gkey, []).append(iss)
 
     setup_count = 0
@@ -644,11 +669,9 @@ def list_grouped_issues(
                 "employee_id": rep.employee_id,
                 "date": rep.date.isoformat(),
             }
-            sugs = [
-                s
-                for s in generate_suggestions(rep_dict, snapshot, entries, coverage)
-                if s.type != "ACCEPT_RISK"
-            ]
+            all_sugs = generate_suggestions(rep_dict, snapshot, entries, coverage)
+            actionable = [s for s in all_sugs if s.type != "ACCEPT_RISK"]
+            sugs = actionable or all_sugs
             formatted_sugs = []
             for s in sugs:
                 warn_text = f" ({', '.join(s.warning_labels)})" if s.warning_labels else ""
@@ -665,16 +688,20 @@ def list_grouped_issues(
                 )
             if formatted_sugs:
                 recommended_fix = formatted_sugs[0]
-                other_fixes = formatted_sugs[1:]
+                other_fixes = formatted_sugs[1:] if actionable else []
 
         highlight_cells = []
         for it in items:
             if it.date is not None and it.employee_id is not None:
                 highlight_cells.append({"employee_id": it.employee_id, "date": it.date.isoformat()})
 
+        process_ids = {i.process_id for i in items if i.process_id is not None}
+        out_process_id = None if len(process_ids) != 1 else next(iter(process_ids))
+        out_process_name = None if len(process_ids) != 1 else proc_name
+
         grouped.append(
             {
-                "group_id": f"{gkey[1]}:{gkey[2]}:{gkey[4] or 0}:{gkey[5] or 0}",
+                "group_id": f"{gkey[1]}:{gkey[2]}:{gkey[3] or 0}:{gkey[4] or 0}:{gkey[5] or 0}",
                 "kind": iss_kind,
                 "severity": rep.severity.value,
                 "code": rep.code,
@@ -682,8 +709,8 @@ def list_grouped_issues(
                 "state": rep.state.value,
                 "brand_id": rep.brand_id,
                 "brand_name": brand_name,
-                "process_id": rep.process_id,
-                "process_name": proc_name,
+                "process_id": out_process_id,
+                "process_name": out_process_name,
                 "employee_id": rep.employee_id,
                 "employee_name": emp_name,
                 "title": title,

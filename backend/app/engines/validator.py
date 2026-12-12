@@ -674,7 +674,7 @@ def validate(
                                     brand_id=proc.brand_id,
                                     process_id=proc.id,
                                     message=(
-                                        f"Approving {emp.name}'s pending leave on {d.isoformat()} would leave "
+                                        f"Approving {emp.name}'s pending leave on {format_plain_date(d)} would leave "
                                         f"{proc.name} short ({max_without_emp} max available of {req_p} needed)."
                                     ),
                                     details={
