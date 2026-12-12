@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import Badge from '../components/common/Badge.jsx';
 import Modal from '../components/common/Modal.jsx';
@@ -21,29 +22,65 @@ import {
   useSettings,
 } from '../api/masterHooks.js';
 import { useRosterContext } from '../state/RosterContext.jsx';
-import { WEEKDAY_NAMES } from '../utils/dateHelpers.js';
+import { WEEKDAY_NAMES, formatPlainDate } from '../utils/dateHelpers.js';
 
-const TABS = [
-  'Employees',
-  'Pods',
-  'Brands',
-  'Processes',
-  'Assignments',
-  'Calendars',
-  'Coverage Rules',
-  'Holidays',
-  'Settings',
+const TAB_CONFIG = [
+  {
+    id: 'Employees',
+    label: 'Employees',
+    description: 'Everyone on your team, their skills, preferred weekly off days, and join or leave dates.',
+  },
+  {
+    id: 'Pods',
+    label: 'Teams',
+    description: 'Groups of staff led by a team lead who look after a set of clients.',
+  },
+  {
+    id: 'Brands',
+    label: 'Clients',
+    description: 'The clients your teams support.',
+  },
+  {
+    id: 'Processes',
+    label: 'Work types',
+    description: 'The kinds of work for each client (such as Customer Support), their open days, and staff needed.',
+  },
+  {
+    id: 'Assignments',
+    label: 'Assignments',
+    description: 'Who works on what: Main always covers it, Shared splits time, Backup only fills gaps.',
+  },
+  {
+    id: 'Calendars',
+    label: 'Calendars',
+    description: 'Which days of the week a client is open, plus any special one-off open or closed dates.',
+  },
+  {
+    id: 'Coverage Rules',
+    label: 'Coverage Rules',
+    description: 'How many people are needed on busy weekdays or special dates (overrides the default).',
+  },
+  {
+    id: 'Holidays',
+    label: 'Holidays',
+    description: 'Public holidays for the year. Clients that observe holidays are closed on these dates.',
+  },
+  {
+    id: 'Settings',
+    label: 'Settings',
+    description: 'Company-wide rest and scheduling defaults used whenever a new draft is built.',
+  },
 ];
 
 const podSchema = z.object({
-  name: z.string().min(1, 'Pod name required'),
+  name: z.string().min(1, 'Team name required'),
   lead_employee_id: z.string().optional(),
 });
 
 const empSchema = z.object({
   code: z.string().min(1, 'Code required'),
   name: z.string().min(1, 'Name required'),
-  pod_id: z.coerce.number().int().positive('Select pod'),
+  pod_id: z.coerce.number().int().positive('Select team'),
   role: z.enum(['AGENT', 'LEAD', 'FLOATER']),
   skills_csv: z.string(),
   preferred_csv: z.string(),
@@ -68,7 +105,7 @@ const processSchema = z.object({
 });
 
 const coverageRuleSchema = z.object({
-  process_id: z.coerce.number().int().positive('Select process'),
+  process_id: z.coerce.number().int().positive('Select work type'),
   weekday: z.string().optional(),
   date: z.string().optional(),
   min_staff: z.coerce.number().int().min(0).max(100),
@@ -81,9 +118,26 @@ const holidaySchema = z.object({
   region: z.string().optional(),
 });
 
+const ROLE_DISPLAY = {
+  AGENT: 'Team member',
+  LEAD: 'Lead',
+  FLOATER: 'Floater',
+};
+
 export default function Setup() {
-  const [activeTab, setActiveTab] = useState('Employees');
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(
+    TAB_CONFIG.some((t) => t.id === initialTab) ? initialTab : 'Employees',
+  );
+  const [showHelp, setShowHelp] = useState(false);
   const { pushToast } = useRosterContext();
+
+  useEffect(() => {
+    if (initialTab && TAB_CONFIG.some((t) => t.id === initialTab)) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
 
   const { data: pods = [] } = usePods();
   const { data: employees = [] } = useEmployees();
@@ -116,6 +170,7 @@ export default function Setup() {
   const procMap = Object.fromEntries(processes.map((p) => [p.id, p]));
 
   const currentSettings = settingsDraft || settings;
+  const currentTabMeta = TAB_CONFIG.find((t) => t.id === activeTab) || TAB_CONFIG[0];
 
   const closeModal = () => {
     setModalKind(null);
@@ -123,31 +178,69 @@ export default function Setup() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm">
-        <div>
-          <h1 className="text-xl font-bold text-[#590907]">Team, Clients & Rules</h1>
-          <p className="text-sm text-[#2A1A19]/75">
-            Manage staff, pods, client brands, calendars, staffing minimums, holidays, and global rest settings without changing code.
-          </p>
+    <div className="space-y-4">
+      <div className="rounded-xl border border-[#A5A79B]/50 bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold text-[#590907]">Team & Rules</h1>
+              <button
+                type="button"
+                aria-label="Help for Team & Rules page"
+                onClick={() => setShowHelp((v) => !v)}
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#A5A79B] text-xs font-bold text-[#590907] hover:bg-[#E8D2B5]/50"
+              >
+                ?
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-[#2A1A19]/80">
+              Manage people, teams, clients, work types, assignments, calendars, holidays, and rest rules in one place.
+            </p>
+          </div>
+        </div>
+
+        {showHelp && (
+          <div className="rounded-lg border border-[#A5A79B]/50 bg-[#F8F5F0] p-3 text-xs text-[#2A1A19]">
+            Any changes made here take effect the next time you build a draft or click &ldquo;Check again&rdquo; on an existing draft.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 border-t border-[#A5A79B]/30 pt-2.5 text-xs text-[#2A1A19]/80 md:grid-cols-3">
+          <div>
+            <span className="font-semibold text-[#590907]">What you are looking at: </span>
+            Your team setup, client calendars, and scheduling rules.
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">Is anything wrong? </span>
+            If a client shows a Setup problem on Problems, assign someone under Assignments.
+          </div>
+          <div>
+            <span className="font-semibold text-[#590907]">What to do next: </span>
+            Pick a tab below to review or update any rule.
+          </div>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-1 border-b border-[#A5A79B]/50 pb-2">
-        {TABS.map((tab) => (
+        {TAB_CONFIG.map((tab) => (
           <button
-            key={tab}
+            key={tab.id}
             type="button"
-            onClick={() => setActiveTab(tab)}
+            onClick={() => setActiveTab(tab.id)}
             className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-              activeTab === tab
+              activeTab === tab.id
                 ? 'bg-[#590907] text-[#E8D2B5]'
                 : 'text-[#2A1A19]/75 hover:bg-[#E8D2B5]/50 hover:text-[#590907]'
             }`}
           >
-            {tab}
+            {tab.label}
           </button>
         ))}
+      </div>
+
+      {/* One-line explanation at top of the active tab */}
+      <div className="rounded-lg border border-[#A5A79B]/40 bg-[#E8D2B5]/35 px-4 py-2 text-xs font-medium text-[#590907]">
+        {currentTabMeta.description}
       </div>
 
       {activeTab === 'Employees' && (
@@ -159,23 +252,27 @@ export default function Setup() {
                 setEditing(null);
                 setModalKind('employee');
               }}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
-              Add Employee
+              Add Person
             </button>
           </div>
           <EntityTable
             columns={[
-              { key: 'code', label: 'Code' },
+              { key: 'code', label: 'Staff code' },
               { key: 'name', label: 'Name' },
-              { key: 'pod_id', label: 'Pod', render: (r) => podMap[r.pod_id]?.name || r.pod_id },
-              { key: 'role', label: 'Role', render: (r) => <Badge color="blue">{r.role}</Badge> },
+              { key: 'pod_id', label: 'Team', render: (r) => podMap[r.pod_id]?.name || r.pod_id },
+              {
+                key: 'role',
+                label: 'Role',
+                render: (r) => <Badge color="blue">{ROLE_DISPLAY[r.role] || r.role}</Badge>,
+              },
               { key: 'skills', label: 'Skills', render: (r) => (r.skills || []).join(', ') || '—' },
               {
                 key: 'preferred_off_weekdays',
-                label: 'Preferred Offs',
+                label: 'Preferred off days',
                 render: (r) =>
-                  (r.preferred_off_weekdays || []).map((w) => WEEKDAY_NAMES[w]).join(', ') || '—',
+                  (r.preferred_off_weekdays || []).map((w) => WEEKDAY_NAMES[w]).join(', ') || 'No preference',
               },
               {
                 key: 'active',
@@ -194,7 +291,7 @@ export default function Setup() {
             }}
             onDelete={async (row) => {
               await empMut.mutateAsync({ method: 'DELETE', id: row.id });
-              pushToast(`${row.name} deactivated`, 'info');
+              pushToast(`${row.name} marked inactive`, 'info');
             }}
           />
         </div>
@@ -209,17 +306,17 @@ export default function Setup() {
                 setEditing(null);
                 setModalKind('pod');
               }}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
-              Add Pod
+              Add Team
             </button>
           </div>
           <EntityTable
             columns={[
-              { key: 'name', label: 'Pod Name' },
+              { key: 'name', label: 'Team name' },
               {
                 key: 'lead_employee_id',
-                label: 'Pod Lead',
+                label: 'Team lead',
                 render: (r) => empMap[r.lead_employee_id]?.name || 'Unassigned',
               },
             ]}
@@ -241,18 +338,18 @@ export default function Setup() {
                 setEditing(null);
                 setModalKind('brand');
               }}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
-              Add Brand
+              Add Client
             </button>
           </div>
           <EntityTable
             columns={[
-              { key: 'code', label: 'Code' },
-              { key: 'name', label: 'Name' },
+              { key: 'code', label: 'Short code' },
+              { key: 'name', label: 'Client name' },
               {
                 key: 'pod_id',
-                label: 'Home Pod',
+                label: 'Main team',
                 render: (r) => podMap[r.pod_id]?.name || '—',
               },
               {
@@ -272,7 +369,7 @@ export default function Setup() {
             }}
             onDelete={async (row) => {
               await brandMut.mutateAsync({ method: 'DELETE', id: row.id });
-              pushToast(`${row.name} deactivated`, 'info');
+              pushToast(`${row.name} marked inactive`, 'info');
             }}
           />
         </div>
@@ -287,30 +384,32 @@ export default function Setup() {
                 setEditing(null);
                 setModalKind('process');
               }}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
-              Add Process
+              Add Work Type
             </button>
           </div>
           <EntityTable
             columns={[
-              { key: 'name', label: 'Process' },
+              { key: 'name', label: 'Work type' },
               {
                 key: 'brand_id',
-                label: 'Brand',
+                label: 'Client',
                 render: (r) => brandMap[r.brand_id]?.name || r.brand_id,
               },
               {
                 key: 'calendar_profile_id',
-                label: 'Calendar',
+                label: 'Open days calendar',
                 render: (r) => profMap[r.calendar_profile_id]?.name || r.calendar_profile_id,
               },
-              { key: 'min_staff_default', label: 'Min Staff' },
+              { key: 'min_staff_default', label: 'People needed per day' },
               {
                 key: 'priority',
-                label: 'Priority',
+                label: 'Importance',
                 render: (r) => (
-                  <Badge color={r.priority === 'HIGH' ? 'red' : 'gray'}>{r.priority}</Badge>
+                  <Badge color={r.priority === 'HIGH' ? 'red' : 'gray'}>
+                    {r.priority === 'HIGH' ? 'High' : 'Normal'}
+                  </Badge>
                 ),
               },
               {
@@ -330,7 +429,7 @@ export default function Setup() {
             }}
             onDelete={async (row) => {
               await procMut.mutateAsync({ method: 'DELETE', id: row.id });
-              pushToast(`${row.name} deactivated`, 'info');
+              pushToast(`${row.name} marked inactive`, 'info');
             }}
           />
         </div>
@@ -354,17 +453,14 @@ export default function Setup() {
 
       {activeTab === 'Coverage Rules' && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-600">
-              Resolution order: specific date, then weekday, then process default.
-            </p>
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => {
                 setEditing(null);
                 setModalKind('coverageRule');
               }}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
               Add Coverage Rule
             </button>
@@ -373,26 +469,26 @@ export default function Setup() {
             columns={[
               {
                 key: 'process_id',
-                label: 'Process',
+                label: 'Client work type',
                 render: (r) => procMap[r.process_id]?.name || r.process_id,
               },
               {
                 key: 'scope',
-                label: 'Scope',
+                label: 'When',
                 render: (r) =>
                   r.date
-                    ? `Date: ${r.date}`
+                    ? formatPlainDate(r.date)
                     : r.weekday !== null && r.weekday !== undefined
-                      ? `Weekday: ${WEEKDAY_NAMES[r.weekday]}`
-                      : 'Default',
+                      ? `Every ${WEEKDAY_NAMES[r.weekday]}`
+                      : 'All days',
               },
-              { key: 'min_staff', label: 'Min Staff' },
+              { key: 'min_staff', label: 'People needed' },
               { key: 'note', label: 'Note' },
             ]}
             rows={coverageRules}
             onDelete={async (row) => {
               await ruleMut.mutateAsync({ method: 'DELETE', id: row.id });
-              pushToast('Coverage rule deleted', 'success');
+              pushToast('Coverage rule removed', 'success');
             }}
           />
         </div>
@@ -404,15 +500,15 @@ export default function Setup() {
             <button
               type="button"
               onClick={() => setModalKind('holiday')}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+              className="rounded-md bg-[#590907] px-3 py-1.5 text-sm font-semibold text-[#E8D2B5]"
             >
               Add Holiday
             </button>
           </div>
           <EntityTable
             columns={[
-              { key: 'date', label: 'Date' },
-              { key: 'name', label: 'Holiday Name' },
+              { key: 'date', label: 'Date', render: (r) => formatPlainDate(r.date) },
+              { key: 'name', label: 'Holiday name' },
               { key: 'region', label: 'Region' },
             ]}
             rows={holidays}
@@ -432,12 +528,15 @@ export default function Setup() {
             setSettingsDraft(null);
             pushToast('Settings saved', 'success');
           }}
-          className="max-w-xl space-y-4 rounded-lg border border-slate-200 bg-white p-5"
+          className="max-w-2xl space-y-4 rounded-xl border border-[#A5A79B]/50 bg-white p-5 shadow-sm"
         >
-          <div className="grid grid-cols-2 gap-4">
-            <label className="text-sm">
-              <span className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                Weekly Off Count
+          <div className="space-y-4">
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                Weekly offs per person per week
+              </span>
+              <span className="block text-xs text-[#2A1A19]/70 mb-1.5">
+                Default: 1 day off in every 7-day week.
               </span>
               <input
                 type="number"
@@ -447,12 +546,16 @@ export default function Setup() {
                 onChange={(e) =>
                   setSettingsDraft({ ...currentSettings, weekly_off_count: Number(e.target.value) })
                 }
-                className="w-full rounded border border-slate-300 px-3 py-1.5"
+                className="w-32 rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
               />
             </label>
-            <label className="text-sm">
-              <span className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                Max Consecutive Days
+
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                Longest run of working days
+              </span>
+              <span className="block text-xs text-[#2A1A19]/70 mb-1.5">
+                Default: 6 days in a row before a rest day is needed.
               </span>
               <input
                 type="number"
@@ -465,27 +568,36 @@ export default function Setup() {
                     max_consecutive_days: Number(e.target.value),
                   })
                 }
-                className="w-full rounded border border-slate-300 px-3 py-1.5"
+                className="w-32 rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
               />
             </label>
-            <label className="text-sm">
-              <span className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                Rest vs Coverage
+
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                If a weekly off clashes with client cover
               </span>
               <select
                 value={currentSettings.rest_vs_coverage ?? 'PROTECT_REST'}
                 onChange={(e) =>
                   setSettingsDraft({ ...currentSettings, rest_vs_coverage: e.target.value })
                 }
-                className="w-full rounded border border-slate-300 px-3 py-1.5"
+                className="w-full rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
               >
-                <option value="PROTECT_REST">PROTECT_REST (Default)</option>
-                <option value="COVERAGE_FIRST">COVERAGE_FIRST</option>
+                <option value="PROTECT_REST">
+                  Keep the weekly off and show a gap (recommended)
+                </option>
+                <option value="COVERAGE_FIRST">
+                  Cancel the weekly off to cover the client
+                </option>
               </select>
             </label>
-            <label className="text-sm">
-              <span className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                Solver Time Limit (s)
+
+            <label className="block text-sm">
+              <span className="block font-semibold text-[#590907] mb-1">
+                Maximum time to search for the best schedule (seconds)
+              </span>
+              <span className="block text-xs text-[#2A1A19]/70 mb-1.5">
+                Default: 20 seconds.
               </span>
               <input
                 type="number"
@@ -498,11 +610,12 @@ export default function Setup() {
                     solver_time_limit_seconds: Number(e.target.value),
                   })
                 }
-                className="w-full rounded border border-slate-300 px-3 py-1.5"
+                className="w-32 rounded border border-[#A5A79B] px-3 py-1.5 text-sm"
               />
             </label>
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+
+          <label className="flex items-center gap-2 text-sm text-[#2A1A19]">
             <input
               type="checkbox"
               checked={Boolean(currentSettings.enforce_pending_leaves)}
@@ -513,11 +626,12 @@ export default function Setup() {
                 })
               }
             />
-            <span>Enforce PENDING leaves as fixed blockers</span>
+            <span>Hold pending leave requests off the schedule before they are approved</span>
           </label>
+
           <button
             type="submit"
-            className="rounded-md bg-slate-900 px-4 py-1.5 text-sm font-medium text-white"
+            className="rounded-md bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
           >
             Save Settings
           </button>
@@ -527,7 +641,7 @@ export default function Setup() {
       {/* Modals for CRUD */}
       <Modal
         open={modalKind === 'pod'}
-        title={editing ? 'Edit Pod' : 'New Pod'}
+        title={editing ? 'Edit Team' : 'New Team'}
         onClose={closeModal}
       >
         <EntityForm
@@ -537,10 +651,10 @@ export default function Setup() {
             lead_employee_id: editing?.lead_employee_id ? String(editing.lead_employee_id) : '',
           }}
           fields={[
-            { name: 'name', label: 'Pod Name' },
+            { name: 'name', label: 'Team Name' },
             {
               name: 'lead_employee_id',
-              label: 'Pod Lead',
+              label: 'Team Lead',
               type: 'select',
               placeholder: 'Select lead (optional)',
               options: employees.map((e) => ({ value: String(e.id), label: e.name })),
@@ -556,7 +670,7 @@ export default function Setup() {
               id: editing?.id,
               body: payload,
             });
-            pushToast('Pod saved', 'success');
+            pushToast('Team saved', 'success');
             closeModal();
           }}
           onCancel={closeModal}
@@ -565,7 +679,7 @@ export default function Setup() {
 
       <Modal
         open={modalKind === 'employee'}
-        title={editing ? 'Edit Employee' : 'New Employee'}
+        title={editing ? 'Edit Person' : 'Add Person'}
         onClose={closeModal}
       >
         <EntityForm
@@ -582,11 +696,11 @@ export default function Setup() {
             left_on: editing?.left_on || '',
           }}
           fields={[
-            { name: 'code', label: 'Employee Code', placeholder: 'E037' },
+            { name: 'code', label: 'Staff Code', placeholder: 'E037' },
             { name: 'name', label: 'Full Name' },
             {
               name: 'pod_id',
-              label: 'Pod',
+              label: 'Team',
               type: 'select',
               options: pods.map((p) => ({ value: p.id, label: p.name })),
             },
@@ -595,16 +709,16 @@ export default function Setup() {
               label: 'Role',
               type: 'select',
               options: [
-                { value: 'AGENT', label: 'AGENT' },
-                { value: 'LEAD', label: 'LEAD' },
-                { value: 'FLOATER', label: 'FLOATER' },
+                { value: 'AGENT', label: 'Team member' },
+                { value: 'LEAD', label: 'Team lead' },
+                { value: 'FLOATER', label: 'Floater (backup across teams)' },
               ],
             },
-            { name: 'skills_csv', label: 'Skills (comma-separated, e.g. CS, ACC)' },
-            { name: 'preferred_csv', label: 'Preferred Off Weekdays (0=Mon .. 6=Sun)' },
-            { name: 'max_backup_concurrency', label: 'Max Backup Concurrency', type: 'number' },
-            { name: 'joined_on', label: 'Joined On', type: 'date' },
-            { name: 'left_on', label: 'Left On (optional)', type: 'date' },
+            { name: 'skills_csv', label: 'Skills (for example CS, ACC)' },
+            { name: 'preferred_csv', label: 'Preferred off days (0=Mon .. 6=Sun)' },
+            { name: 'max_backup_concurrency', label: 'Max backup clients per day', type: 'number' },
+            { name: 'joined_on', label: 'Start date', type: 'date' },
+            { name: 'left_on', label: 'Last working day (optional)', type: 'date' },
           ]}
           onSubmit={async (vals) => {
             const payload = {
@@ -631,7 +745,7 @@ export default function Setup() {
               id: editing?.id,
               body: payload,
             });
-            pushToast('Employee saved', 'success');
+            pushToast('Person saved', 'success');
             closeModal();
           }}
           onCancel={closeModal}
@@ -640,7 +754,7 @@ export default function Setup() {
 
       <Modal
         open={modalKind === 'brand'}
-        title={editing ? 'Edit Brand' : 'New Brand'}
+        title={editing ? 'Edit Client' : 'New Client'}
         onClose={closeModal}
       >
         <EntityForm
@@ -651,13 +765,13 @@ export default function Setup() {
             pod_id: editing?.pod_id ? String(editing.pod_id) : '',
           }}
           fields={[
-            { name: 'name', label: 'Brand Name' },
-            { name: 'code', label: 'Code' },
+            { name: 'name', label: 'Client Name' },
+            { name: 'code', label: 'Short Code' },
             {
               name: 'pod_id',
-              label: 'Home Pod',
+              label: 'Main Team',
               type: 'select',
-              placeholder: 'Select pod (optional)',
+              placeholder: 'Select team (optional)',
               options: pods.map((p) => ({ value: String(p.id), label: p.name })),
             },
           ]}
@@ -671,7 +785,7 @@ export default function Setup() {
                 pod_id: vals.pod_id ? Number(vals.pod_id) : null,
               },
             });
-            pushToast('Brand saved', 'success');
+            pushToast('Client saved', 'success');
             closeModal();
           }}
           onCancel={closeModal}
@@ -680,7 +794,7 @@ export default function Setup() {
 
       <Modal
         open={modalKind === 'process'}
-        title={editing ? 'Edit Process' : 'New Process'}
+        title={editing ? 'Edit Work Type' : 'New Work Type'}
         onClose={closeModal}
       >
         <EntityForm
@@ -696,31 +810,31 @@ export default function Setup() {
           fields={[
             {
               name: 'brand_id',
-              label: 'Brand',
+              label: 'Client',
               type: 'select',
               options: brands.map((b) => ({ value: b.id, label: b.name })),
             },
             {
               name: 'process_type_id',
-              label: 'Process Type',
+              label: 'Work Category',
               type: 'select',
               options: processTypes.map((pt) => ({ value: pt.id, label: `${pt.code} — ${pt.name}` })),
             },
-            { name: 'name', label: 'Process Name' },
+            { name: 'name', label: 'Work Type Name' },
             {
               name: 'calendar_profile_id',
-              label: 'Calendar Profile',
+              label: 'Open Days Calendar',
               type: 'select',
               options: profiles.map((cp) => ({ value: cp.id, label: cp.name })),
             },
-            { name: 'min_staff_default', label: 'Min Staff Default', type: 'number' },
+            { name: 'min_staff_default', label: 'People Needed Per Day', type: 'number' },
             {
               name: 'priority',
-              label: 'Priority',
+              label: 'Importance',
               type: 'select',
               options: [
-                { value: 'NORMAL', label: 'NORMAL' },
-                { value: 'HIGH', label: 'HIGH' },
+                { value: 'NORMAL', label: 'Normal' },
+                { value: 'HIGH', label: 'High (covered first when tight)' },
               ],
             },
           ]}
@@ -730,7 +844,7 @@ export default function Setup() {
               id: editing?.id,
               body: vals,
             });
-            pushToast('Process saved', 'success');
+            pushToast('Work type saved', 'success');
             closeModal();
           }}
           onCancel={closeModal}
@@ -750,19 +864,19 @@ export default function Setup() {
           fields={[
             {
               name: 'process_id',
-              label: 'Process',
+              label: 'Client Work Type',
               type: 'select',
               options: processes.map((p) => ({ value: p.id, label: p.name })),
             },
             {
               name: 'weekday',
-              label: 'Weekday (leave blank for specific date)',
+              label: 'Day of week (leave blank for specific date)',
               type: 'select',
               placeholder: 'None (use date or default)',
               options: WEEKDAY_NAMES.map((lbl, idx) => ({ value: String(idx), label: lbl })),
             },
             { name: 'date', label: 'Specific Date (optional)', type: 'date' },
-            { name: 'min_staff', label: 'Minimum Staff', type: 'number' },
+            { name: 'min_staff', label: 'People Needed', type: 'number' },
             { name: 'note', label: 'Note', type: 'text' },
           ]}
           onSubmit={async (vals) => {
@@ -786,7 +900,7 @@ export default function Setup() {
       <Modal open={modalKind === 'holiday'} title="Add Public Holiday" onClose={closeModal}>
         <EntityForm
           schema={holidaySchema}
-          defaultValues={{ date: '2026-03-04', name: '', region: 'IN' }}
+          defaultValues={{ date: '2026-12-25', name: '', region: 'IN' }}
           fields={[
             { name: 'date', label: 'Date', type: 'date' },
             { name: 'name', label: 'Holiday Name' },

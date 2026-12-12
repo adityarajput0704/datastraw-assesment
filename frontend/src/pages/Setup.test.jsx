@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import Setup from './Setup.jsx';
@@ -10,7 +11,9 @@ function renderWithProviders(ui) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <RosterProvider>{ui}</RosterProvider>
+      <RosterProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </RosterProvider>
     </QueryClientProvider>,
   );
 }

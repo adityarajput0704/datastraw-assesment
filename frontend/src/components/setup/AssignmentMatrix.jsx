@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { z } from 'zod';
-import Badge from '../common/Badge.jsx';
 import Modal from '../common/Modal.jsx';
 import EntityForm from './EntityForm.jsx';
 import EntityTable from './EntityTable.jsx';
 import { apiFetch } from '../../api/client.js';
 import { useResourceMutation } from '../../api/masterHooks.js';
 import { useRosterContext } from '../../state/RosterContext.jsx';
+import { formatPlainDate } from '../../utils/dateHelpers.js';
 
 const assignmentSchema = z.object({
-  employee_id: z.coerce.number().int().positive('Select employee'),
-  process_id: z.coerce.number().int().positive('Select process'),
+  employee_id: z.coerce.number().int().positive('Select person'),
+  process_id: z.coerce.number().int().positive('Select work type'),
   type: z.enum(['PRIMARY', 'SHARED', 'BACKUP']),
   allocation_pct: z.coerce.number().int().min(0).max(100),
   start_date: z.string().min(10, 'Start date required'),
@@ -20,11 +20,29 @@ const assignmentSchema = z.object({
   shift_end: z.string().optional(),
 });
 
+const ASSIGNMENT_TYPE_INFO = {
+  PRIMARY: {
+    label: 'Main',
+    cls: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    tip: 'Always covers this work when working',
+  },
+  SHARED: {
+    label: 'Shared',
+    cls: 'bg-blue-100 text-blue-900 border-blue-300',
+    tip: 'Splits time across shared work',
+  },
+  BACKUP: {
+    label: 'Backup',
+    cls: 'bg-[#E8D2B5] text-[#590907] border-[#590907]/30',
+    tip: 'Only fills gaps when the main person is off',
+  },
+};
+
 export default function AssignmentMatrix({ assignments, employees, processes }) {
   const { pushToast } = useRosterContext();
   const mut = useResourceMutation('assignments');
   const [openAdd, setOpenAdd] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState(null); // { row, unstaffed }
+  const [pendingDelete, setPendingDelete] = useState(null);
 
   const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
   const procMap = Object.fromEntries(processes.map((p) => [p.id, p]));
@@ -42,7 +60,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
     if (!pendingDelete) return;
     try {
       await mut.mutateAsync({ method: 'DELETE', id: pendingDelete.row.id });
-      pushToast('Assignment deleted', 'success');
+      pushToast('Assignment removed', 'success');
       setPendingDelete(null);
     } catch (e) {
       pushToast(e.message, 'error');
@@ -60,7 +78,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
           shift_end: vals.shift_end || null,
         },
       });
-      pushToast('Assignment created', 'success');
+      pushToast('Assignment saved', 'success');
       setOpenAdd(false);
     } catch (e) {
       pushToast(e.message, 'error');
@@ -70,41 +88,60 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
   const columns = [
     {
       key: 'employee',
-      label: 'Employee',
+      label: 'Person',
       render: (r) => empMap[r.employee_id]?.name || r.employee_id,
     },
     {
       key: 'process',
-      label: 'Process',
+      label: 'Client work',
       render: (r) => procMap[r.process_id]?.name || r.process_id,
     },
     {
       key: 'type',
-      label: 'Type',
-      render: (r) => (
-        <Badge color={r.type === 'PRIMARY' ? 'green' : r.type === 'BACKUP' ? 'purple' : 'blue'}>
-          {r.type}
-        </Badge>
-      ),
+      label: 'Role',
+      render: (r) => {
+        const meta = ASSIGNMENT_TYPE_INFO[r.type] || {
+          label: r.type,
+          cls: 'bg-slate-100 text-slate-700 border-slate-200',
+          tip: '',
+        };
+        return (
+          <span
+            title={meta.tip}
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.cls}`}
+          >
+            {meta.label}
+          </span>
+        );
+      },
     },
-    { key: 'allocation_pct', label: 'Alloc %' },
+    { key: 'allocation_pct', label: 'Time split %' },
     {
       key: 'dates',
-      label: 'Effective Dates',
-      render: (r) => `${r.start_date} → ${r.end_date || 'ongoing'}`,
+      label: 'Active dates',
+      render: (r) =>
+        `${formatPlainDate(r.start_date)} to ${r.end_date ? formatPlainDate(r.end_date) : 'ongoing'}`,
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-600">
-          Links employees to processes as PRIMARY, SHARED, or BACKUP.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#A5A79B]/40 bg-[#F8F5F0] px-4 py-2.5 text-xs text-[#2A1A19]/85">
+        <div className="flex flex-wrap items-center gap-4">
+          <span title={ASSIGNMENT_TYPE_INFO.PRIMARY.tip}>
+            <strong className="text-[#590907]">Main:</strong> {ASSIGNMENT_TYPE_INFO.PRIMARY.tip}
+          </span>
+          <span title={ASSIGNMENT_TYPE_INFO.SHARED.tip}>
+            <strong className="text-[#590907]">Shared:</strong> {ASSIGNMENT_TYPE_INFO.SHARED.tip}
+          </span>
+          <span title={ASSIGNMENT_TYPE_INFO.BACKUP.tip}>
+            <strong className="text-[#590907]">Backup:</strong> {ASSIGNMENT_TYPE_INFO.BACKUP.tip}
+          </span>
+        </div>
         <button
           type="button"
           onClick={() => setOpenAdd(true)}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
+          className="rounded-md bg-[#590907] px-3 py-1.5 text-xs font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
         >
           Add Assignment
         </button>
@@ -112,7 +149,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
 
       <EntityTable columns={columns} rows={assignments} onDelete={handleRequestDelete} />
 
-      <Modal open={openAdd} title="New Assignment" onClose={() => setOpenAdd(false)}>
+      <Modal open={openAdd} title="Assign someone to client work" onClose={() => setOpenAdd(false)}>
         <EntityForm
           schema={assignmentSchema}
           defaultValues={{
@@ -120,7 +157,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
             process_id: processes[0]?.id || '',
             type: 'PRIMARY',
             allocation_pct: 100,
-            start_date: '2026-03-01',
+            start_date: '2026-12-01',
             end_date: '',
             shift_start: '',
             shift_end: '',
@@ -128,27 +165,27 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
           fields={[
             {
               name: 'employee_id',
-              label: 'Employee',
+              label: 'Person',
               type: 'select',
-              options: employees.map((e) => ({ value: e.id, label: `${e.code} — ${e.name}` })),
+              options: employees.map((e) => ({ value: e.id, label: e.name })),
             },
             {
               name: 'process_id',
-              label: 'Process',
+              label: 'Client work type',
               type: 'select',
               options: processes.map((p) => ({ value: p.id, label: p.name })),
             },
             {
               name: 'type',
-              label: 'Type',
+              label: 'Assignment type',
               type: 'select',
               options: [
-                { value: 'PRIMARY', label: 'PRIMARY' },
-                { value: 'SHARED', label: 'SHARED' },
-                { value: 'BACKUP', label: 'BACKUP' },
+                { value: 'PRIMARY', label: 'Main (always covers this work when working)' },
+                { value: 'SHARED', label: 'Shared (splits time across shared work)' },
+                { value: 'BACKUP', label: 'Backup (only fills gaps)' },
               ],
             },
-            { name: 'allocation_pct', label: 'Allocation %', type: 'number' },
+            { name: 'allocation_pct', label: 'Time split %', type: 'number' },
             { name: 'start_date', label: 'Start Date', type: 'date' },
             { name: 'end_date', label: 'End Date (optional)', type: 'date' },
             { name: 'shift_start', label: 'Shift Start (optional)', type: 'time' },
@@ -169,7 +206,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
             <button
               type="button"
               onClick={() => setPendingDelete(null)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700"
+              className="rounded-md border border-[#A5A79B] px-3 py-1.5 text-sm font-medium text-[#2A1A19]"
             >
               Cancel
             </button>
@@ -184,7 +221,7 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
         }
       >
         {pendingDelete && (
-          <div className="space-y-3 text-sm text-slate-700">
+          <div className="space-y-3 text-sm text-[#2A1A19]">
             <p>
               Remove{' '}
               <strong>{empMap[pendingDelete.row.employee_id]?.name}</strong> from{' '}
@@ -192,11 +229,11 @@ export default function AssignmentMatrix({ assignments, employees, processes }) 
             </p>
             {pendingDelete.unstaffed.length > 0 && (
               <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
-                Warning: Removing this assignment will leave{' '}
+                Warning: Removing this leaves{' '}
                 <strong>
                   {pendingDelete.unstaffed.map((u) => u.process_name).join(', ')}
                 </strong>{' '}
-                with no assigned staff.
+                with nobody assigned.
               </div>
             )}
           </div>
