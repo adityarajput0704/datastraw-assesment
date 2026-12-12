@@ -13,7 +13,8 @@ from app.schemas.master import (
     ProcessTypeOut,
     ProcessUpdate,
 )
-from app.services.audit import get_actor_role, write_audit
+from app.services.audit import write_audit
+from app.services.permissions import ActorContext, get_actor_context, require_ops_manager
 
 router = APIRouter(tags=["processes"])
 
@@ -27,8 +28,9 @@ def list_process_types(db: Session = Depends(get_db)):
 def create_process_type(
     body: ProcessTypeCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage work types.")
     existing = db.execute(
         select(ProcessType).where(ProcessType.code == body.code)
     ).scalar_one_or_none()
@@ -37,7 +39,7 @@ def create_process_type(
     pt = ProcessType(**body.model_dump())
     db.add(pt)
     db.flush()
-    write_audit(db, actor, "process_type.create", {"id": pt.id, "code": pt.code})
+    write_audit(db, ctx.role, "process_type.create", {"id": pt.id, "code": pt.code})
     db.commit()
     db.refresh(pt)
     return pt
@@ -61,8 +63,9 @@ def list_processes(
 def create_process(
     body: ProcessCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage client work types.")
     if not db.get(Brand, body.brand_id):
         raise AppError("BRAND_NOT_FOUND", f"Brand {body.brand_id} not found", 404)
     if not db.get(ProcessType, body.process_type_id):
@@ -76,7 +79,7 @@ def create_process(
     proc = Process(**body.model_dump())
     db.add(proc)
     db.flush()
-    write_audit(db, actor, "process.create", {"id": proc.id, "name": proc.name})
+    write_audit(db, ctx.role, "process.create", {"id": proc.id, "name": proc.name})
     db.commit()
     db.refresh(proc)
     return proc
@@ -87,14 +90,15 @@ def update_process(
     process_id: int,
     body: ProcessUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage client work types.")
     proc = db.get(Process, process_id)
     if not proc:
         raise AppError("PROCESS_NOT_FOUND", f"Process {process_id} not found", status_code=404)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(proc, k, v)
-    write_audit(db, actor, "process.update", {"id": proc.id, **body.model_dump(exclude_unset=True)})
+    write_audit(db, ctx.role, "process.update", {"id": proc.id, **body.model_dump(exclude_unset=True)})
     db.commit()
     db.refresh(proc)
     return proc
@@ -104,13 +108,14 @@ def update_process(
 def soft_delete_process(
     process_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage client work types.")
     proc = db.get(Process, process_id)
     if not proc:
         raise AppError("PROCESS_NOT_FOUND", f"Process {process_id} not found", status_code=404)
     proc.active = False
-    write_audit(db, actor, "process.deactivate", {"id": process_id})
+    write_audit(db, ctx.role, "process.deactivate", {"id": process_id})
     db.commit()
     db.refresh(proc)
     return proc

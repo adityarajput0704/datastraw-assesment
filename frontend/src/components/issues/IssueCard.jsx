@@ -20,6 +20,8 @@ export default function IssueCard({
   onAcknowledgeGroup,
   applyingFixId = null,
   readOnly = false,
+  canAcceptRisk = true,
+  canManageSetup = true,
   isFocused = false,
 }) {
   const [showOther, setShowOther] = useState(false);
@@ -90,14 +92,25 @@ export default function IssueCard({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#A5A79B]/50 bg-[#F8F5F0] px-4 py-3">
             <div className="text-xs text-[#2A1A19]/85">
               <span className="font-semibold text-[#590907]">How to fix: </span>
-              Assign someone to cover this work in Team & Rules.
+              Assign someone to cover this work in Team &amp; Rules.
             </div>
-            <Link
-              to={setupTarget}
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-            >
-              {group.setup_action_label || 'Fix in Team & Rules'}
-            </Link>
+            {canManageSetup ? (
+              <Link
+                to={setupTarget}
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                {group.setup_action_label || 'Fix in Team & Rules'}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="Only the Operations Manager can change team setup."
+                className="rounded-lg bg-[#A5A79B]/40 px-4 py-2 text-xs font-semibold text-[#2A1A19]/60 cursor-not-allowed"
+              >
+                {group.setup_action_label || 'Fix in Team & Rules'}
+              </button>
+            )}
           </div>
         )}
 
@@ -149,8 +162,14 @@ export default function IssueCard({
           {isOpen && !readOnly && group.severity === 'BLOCKER' && (
             <button
               type="button"
+              disabled={!canAcceptRisk}
+              title={
+                canAcceptRisk
+                  ? 'Leave this gap unfixed with a written reason'
+                  : 'Only the Operations Manager can accept an unfixed risk.'
+              }
               onClick={() => setShowAckForm((v) => !v)}
-              className="rounded-md border border-[#590907]/40 bg-[#E8D2B5]/60 px-3 py-1.5 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]"
+              className="rounded-md border border-[#590907]/40 bg-[#E8D2B5]/60 px-3 py-1.5 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Leave as is
             </button>
@@ -243,5 +262,7 @@ IssueCard.propTypes = {
   onAcknowledgeGroup: PropTypes.func.isRequired,
   applyingFixId: PropTypes.string,
   readOnly: PropTypes.bool,
+  canAcceptRisk: PropTypes.bool,
+  canManageSetup: PropTypes.bool,
   isFocused: PropTypes.bool,
 };

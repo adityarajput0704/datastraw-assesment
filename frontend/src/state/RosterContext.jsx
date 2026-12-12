@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
 import PropTypes from 'prop-types';
-import { setClientRole } from '../api/client.js';
+import { setClientIdentity } from '../api/client.js';
 import { getCurrentMonth } from '../utils/dateHelpers.js';
 
 const RosterContext = createContext(null);
@@ -8,7 +8,9 @@ const RosterContext = createContext(null);
 const initialState = {
   month: getCurrentMonth(),
   selectedPlanId: null,
-  role: 'MANAGER',
+  role: 'OPS_MANAGER',
+  employeeId: null,
+  podId: null,
   view: 'company',
   filters: {
     podId: '',
@@ -16,7 +18,7 @@ const initialState = {
     processId: '',
     employeeId: '',
   },
-  highlightedCells: [], // array of { employeeId, date, processId }
+  highlightedCells: [],
   toasts: [],
 };
 
@@ -27,8 +29,35 @@ function reducer(state, action) {
     case 'SET_PLAN_ID':
       return { ...state, selectedPlanId: action.planId };
     case 'SET_ROLE':
-      setClientRole(action.role);
-      return { ...state, role: action.role };
+    case 'SET_VIEWING_AS': {
+      const role = action.role || state.role;
+      const employeeId = action.employeeId !== undefined ? action.employeeId : state.employeeId;
+      const podId = action.podId !== undefined ? action.podId : state.podId;
+      setClientIdentity({ role, employeeId, podId });
+
+      let nextView = state.view;
+      const nextFilters = { ...state.filters };
+      if (role === 'TEAM_MEMBER') {
+        nextView = 'employee';
+        if (employeeId) nextFilters.employeeId = String(employeeId);
+      } else if (role === 'POD_LEAD') {
+        if (nextView === 'company') nextView = 'pod';
+        if (podId) nextFilters.podId = String(podId);
+      } else if (role === 'OPS_MANAGER') {
+        if (nextView === 'employee' && state.role === 'TEAM_MEMBER') {
+          nextView = 'company';
+        }
+      }
+
+      return {
+        ...state,
+        role,
+        employeeId,
+        podId,
+        view: nextView,
+        filters: nextFilters,
+      };
+    }
     case 'SET_VIEW':
       return { ...state, view: action.view };
     case 'SET_FILTERS':

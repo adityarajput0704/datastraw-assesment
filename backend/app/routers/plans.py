@@ -6,7 +6,18 @@ from app.db import get_db
 from app.errors import AppError
 from app.models.roster import RosterPlan, SolverJob
 from app.schemas.plans import PlanGenerateRequest, PlanSummaryOut, SolverJobOut
-from app.services.audit import get_actor_role
+from app.services.month_guard import current_month
+from app.services.permissions import (
+    ActorContext,
+    brand_pod_id,
+    employee_pod_id,
+    get_actor_context,
+    pod_brand_ids,
+    process_pod_id,
+    require_not_team_member,
+    require_ops_manager,
+    require_pod_access,
+)
 from app.services.plan_service import (
     build_coverage_matrix,
     build_dashboard_summary,
@@ -15,7 +26,6 @@ from app.services.plan_service import (
     execute_generation_job,
     serialize_plan_summary,
 )
-from app.services.month_guard import current_month
 
 router = APIRouter(tags=["plans"])
 
@@ -24,8 +34,15 @@ router = APIRouter(tags=["plans"])
 def get_dashboard_summary(
     month: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
-    return build_dashboard_summary(db, month or current_month())
+    summary = build_dashboard_summary(db, month or current_month())
+    if ctx.is_team_member:
+        summary["problem_groups"] = []
+        summary["top_issues"] = []
+        summary["setup_problems_count"] = 0
+        summary["schedule_problems_count"] = 0
+    return summary
 
 
 @router.post("/plans", response_model=SolverJobOut, status_code=status.HTTP_202_ACCEPTED)
@@ -33,15 +50,21 @@ def create_plan_generation_job(
     body: PlanGenerateRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
-    job = enqueue_generation_job(db, body.month, body.name, body.options, actor)
+    require_ops_manager(ctx, "Only the Operations Manager can build a new schedule draft.")
+    job = enqueue_generation_job(db, body.month, body.name, body.options, ctx.role)
     background_tasks.add_task(execute_generation_job, job.id, db.get_bind())
     return job
 
 
 @router.get("/jobs/{job_id}", response_model=SolverJobOut)
-def get_job_status(job_id: int, db: Session = Depends(get_db)):
+def get_job_status(
+    job_id: int,
+    db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
+):
+    require_not_team_member(ctx, "Team members cannot view schedule build jobs.")
     job = db.get(SolverJob, job_id)
     if not job:
         raise AppError("JOB_NOT_FOUND", f"Job {job_id} not found", status_code=404)
@@ -77,10 +100,29 @@ def get_plan_roster(
     process: int | None = Query(default=None),
     employee: int | None = Query(default=None),
     db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
     plan = db.get(RosterPlan, plan_id)
     if not plan:
         raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
+
+    if ctx.is_team_member:
+        if view != "employee" or ctx.employee_id is None or employee != ctx.employee_id:
+            raise AppError("FORBIDDEN_ROLE", "Team members can only view their own schedule.", 403)
+    elif ctx.is_pod_lead:
+        if view == "company":
+            raise AppError("FORBIDDEN_ROLE", "Team Leads can only view their own team's schedule.", 403)
+        if view == "pod":
+            if pod is None:
+                pod = ctx.pod_id
+            require_pod_access(ctx, pod, "Team Leads can only view their own team.")
+        elif view == "brand" and brand is not None:
+            require_pod_access(ctx, brand_pod_id(db, brand), "You can only view clients in your team.")
+        elif view == "process" and process is not None:
+            require_pod_access(ctx, process_pod_id(db, process), "You can only view work in your team.")
+        elif view == "employee" and employee is not None:
+            require_pod_access(ctx, employee_pod_id(db, employee), "You can only view staff in your team.")
+
     return build_roster_view(
         db,
         plan,
@@ -98,8 +140,21 @@ def get_plan_coverage(
     brand: int | None = Query(default=None),
     process: int | None = Query(default=None),
     db: Session = Depends(get_db),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_not_team_member(ctx, "Team members cannot view client coverage.")
     plan = db.get(RosterPlan, plan_id)
     if not plan:
         raise AppError("PLAN_NOT_FOUND", f"Plan {plan_id} not found", status_code=404)
-    return build_coverage_matrix(db, plan, brand_id=brand, process_id=process)
+
+    if ctx.is_pod_lead:
+        if brand is not None:
+            require_pod_access(ctx, brand_pod_id(db, brand), "You can only view coverage for your team's clients.")
+        if process is not None:
+            require_pod_access(ctx, process_pod_id(db, process), "You can only view coverage for your team's work.")
+
+    result = build_coverage_matrix(db, plan, brand_id=brand, process_id=process)
+    if ctx.is_pod_lead and ctx.pod_id is not None:
+        allowed_brands = pod_brand_ids(db, ctx.pod_id)
+        result["coverage"] = [c for c in result["coverage"] if c["brand_id"] in allowed_brands]
+    return result

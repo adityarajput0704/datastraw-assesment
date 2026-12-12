@@ -60,6 +60,14 @@ export default function Leaves() {
   const applySugMut = useApplySuggestion(activePlan?.id);
 
   const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+  const isTeamMember = state.role === 'TEAM_MEMBER' || state.role === 'AGENT';
+  const isPodLead = state.role === 'POD_LEAD';
+  const canApprove = !isTeamMember;
+  const selectableEmployees = isTeamMember && state.employeeId
+    ? employees.filter((e) => e.id === state.employeeId)
+    : isPodLead && state.podId
+      ? employees.filter((e) => e.pod_id === state.podId)
+      : employees;
   const pendingCount = leaves.filter((l) => l.status === 'PENDING').length;
 
   const handleStatusChange = async (leave, nextStatus) => {
@@ -157,7 +165,7 @@ export default function Leaves() {
       label: 'Actions',
       render: (r) => (
         <div className="flex flex-wrap items-center gap-2">
-          {r.status === 'PENDING' && (
+          {r.status === 'PENDING' && canApprove && (
             <>
               <button
                 type="button"
@@ -287,7 +295,7 @@ export default function Leaves() {
         <EntityForm
           schema={leaveSchema}
           defaultValues={{
-            employee_id: employees[0]?.id || '',
+            employee_id: (isTeamMember && state.employeeId) || selectableEmployees[0]?.id || '',
             start_date: '2026-12-16',
             end_date: '2026-12-16',
             type: 'PLANNED_LEAVE',
@@ -298,7 +306,7 @@ export default function Leaves() {
               name: 'employee_id',
               label: 'Person',
               type: 'select',
-              options: employees.map((e) => ({ value: e.id, label: e.name })),
+              options: selectableEmployees.map((e) => ({ value: e.id, label: e.name })),
             },
             { name: 'start_date', label: 'Start Date', type: 'date' },
             { name: 'end_date', label: 'End Date', type: 'date' },

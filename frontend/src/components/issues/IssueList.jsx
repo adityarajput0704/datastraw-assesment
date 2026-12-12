@@ -9,6 +9,8 @@ export default function IssueList({
   onAcknowledgeGroup,
   applyingFixId = null,
   readOnly = false,
+  canAcceptRisk = true,
+  canManageSetup = true,
   focusGroupId = null,
   emptyMessage = 'No problems found here. Everything looks good!',
 }) {
@@ -30,6 +32,8 @@ export default function IssueList({
           onAcknowledgeGroup={onAcknowledgeGroup}
           applyingFixId={applyingFixId}
           readOnly={readOnly}
+          canAcceptRisk={canAcceptRisk}
+          canManageSetup={canManageSetup}
           isFocused={Boolean(focusGroupId && focusGroupId === group.group_id)}
         />
       ))}
@@ -44,6 +48,8 @@ IssueList.propTypes = {
   onAcknowledgeGroup: PropTypes.func.isRequired,
   applyingFixId: PropTypes.string,
   readOnly: PropTypes.bool,
+  canAcceptRisk: PropTypes.bool,
+  canManageSetup: PropTypes.bool,
   focusGroupId: PropTypes.string,
   emptyMessage: PropTypes.string,
 };

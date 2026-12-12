@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useEmployees, usePods } from './api/masterHooks.js';
 import HowItWorksModal from './components/common/HowItWorksModal.jsx';
 import ToastContainer from './components/common/Toast.jsx';
 import Audit from './pages/Audit.jsx';
@@ -11,19 +13,101 @@ import Roster from './pages/Roster.jsx';
 import Setup from './pages/Setup.jsx';
 import { RosterProvider, useRosterContext } from './state/RosterContext.jsx';
 
-const navItems = [
-  { to: '/', label: 'Home', hint: 'Overview and next steps' },
-  { to: '/roster', label: 'Schedule', hint: 'See and edit who works each day' },
-  { to: '/issues', label: 'Problems', hint: 'Fix gaps and publish the schedule' },
-  { to: '/leaves', label: 'Leaves', hint: 'Approve time off' },
-  { to: '/coverage', label: 'Client Coverage', hint: 'See if every client has cover each day' },
-  { to: '/setup', label: 'Team & Rules', hint: 'Staff, clients, calendars, and rules' },
-  { to: '/audit', label: 'History', hint: 'Change log' },
+const ALL_NAV_ITEMS = [
+  {
+    to: '/',
+    label: 'Home',
+    hint: 'Overview and next steps',
+    roles: ['OPS_MANAGER', 'POD_LEAD'],
+  },
+  {
+    to: '/roster',
+    label: 'Schedule',
+    teamLabel: 'My Schedule',
+    hint: 'See and edit who works each day',
+    roles: ['OPS_MANAGER', 'POD_LEAD', 'TEAM_MEMBER'],
+  },
+  {
+    to: '/issues',
+    label: 'Problems',
+    hint: 'Fix gaps and publish the schedule',
+    roles: ['OPS_MANAGER', 'POD_LEAD'],
+  },
+  {
+    to: '/leaves',
+    label: 'Leaves',
+    teamLabel: 'My Leaves',
+    hint: 'Approve or request time off',
+    roles: ['OPS_MANAGER', 'POD_LEAD', 'TEAM_MEMBER'],
+  },
+  {
+    to: '/coverage',
+    label: 'Client Coverage',
+    hint: 'See if every client has cover each day',
+    roles: ['OPS_MANAGER', 'POD_LEAD'],
+  },
+  {
+    to: '/setup',
+    label: 'Team & Rules',
+    hint: 'Staff, clients, calendars, and rules',
+    roles: ['OPS_MANAGER'],
+  },
+  {
+    to: '/audit',
+    label: 'History',
+    hint: 'Change log',
+    roles: ['OPS_MANAGER'],
+  },
 ];
 
+function RestrictedCard({ message }) {
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-8 text-center text-sm font-medium text-amber-950">
+      {message}
+    </div>
+  );
+}
+
 function AppShell() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const { state, dispatch } = useRosterContext();
   const [openHowItWorks, setOpenHowItWorks] = useState(false);
+
+  const { data: pods = [] } = usePods();
+  const { data: employees = [] } = useEmployees();
+
+  const navItems = ALL_NAV_ITEMS.filter((item) => item.roles.includes(state.role));
+
+  const switchViewingAs = (nextRole, nextEmpId = null, nextPodId = null) => {
+    dispatch({
+      type: 'SET_VIEWING_AS',
+      role: nextRole,
+      employeeId: nextEmpId,
+      podId: nextPodId,
+    });
+    qc.invalidateQueries();
+    if (nextRole === 'TEAM_MEMBER') {
+      navigate('/roster');
+    } else if (nextRole === 'POD_LEAD') {
+      navigate('/');
+    }
+  };
+
+  const handleRoleChange = (nextRole) => {
+    if (nextRole === 'TEAM_MEMBER') {
+      const firstEmp =
+        employees.find((e) => e.role === 'AGENT') ||
+        employees.find((e) => e.id === state.employeeId) ||
+        employees[0];
+      switchViewingAs(nextRole, firstEmp?.id || 2, firstEmp?.pod_id || 1);
+    } else if (nextRole === 'POD_LEAD') {
+      const firstPod = pods.find((p) => p.id === state.podId) || pods[0];
+      switchViewingAs(nextRole, firstPod?.lead_employee_id || 1, firstPod?.id || 1);
+    } else {
+      switchViewingAs(nextRole, null, null);
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F5F0] text-[#2A1A19]">
@@ -53,7 +137,7 @@ function AppShell() {
                     }`
                   }
                 >
-                  {item.label}
+                  {state.role === 'TEAM_MEMBER' && item.teamLabel ? item.teamLabel : item.label}
                 </NavLink>
               ))}
             </nav>
@@ -66,32 +150,111 @@ function AppShell() {
             >
               How this works
             </button>
-            <label className="flex items-center gap-2 text-xs font-medium text-[#E8D2B5]">
-              <span>Signed in as</span>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#E8D2B5]">
+              <span>Viewing as:</span>
               <select
-                aria-label="Active role"
+                aria-label="Viewing as role"
                 value={state.role}
-                onChange={(e) => dispatch({ type: 'SET_ROLE', role: e.target.value })}
+                onChange={(e) => handleRoleChange(e.target.value)}
                 className="rounded-md bg-[#E8D2B5] px-2.5 py-1 text-xs font-bold text-[#590907] border border-[#A5A79B]"
               >
-                <option value="MANAGER">Manager</option>
+                <option value="OPS_MANAGER">Operations Manager</option>
                 <option value="POD_LEAD">Team Lead</option>
-                <option value="AGENT">Team Member (View Only)</option>
+                <option value="TEAM_MEMBER">Team Member</option>
               </select>
-            </label>
+
+              {state.role === 'POD_LEAD' && pods.length > 0 && (
+                <select
+                  aria-label="Viewing as team"
+                  value={state.podId || pods[0]?.id || ''}
+                  onChange={(e) => {
+                    const pid = Number(e.target.value);
+                    const pod = pods.find((p) => p.id === pid);
+                    switchViewingAs('POD_LEAD', pod?.lead_employee_id || null, pid);
+                  }}
+                  className="rounded-md bg-[#E8D2B5] px-2 py-1 text-xs font-semibold text-[#590907] border border-[#A5A79B]"
+                >
+                  {pods.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Team {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {state.role === 'TEAM_MEMBER' && employees.length > 0 && (
+                <select
+                  aria-label="Viewing as person"
+                  value={state.employeeId || employees[0]?.id || ''}
+                  onChange={(e) => {
+                    const eid = Number(e.target.value);
+                    const emp = employees.find((x) => x.id === eid);
+                    switchViewingAs('TEAM_MEMBER', eid, emp?.pod_id || null);
+                  }}
+                  className="rounded-md bg-[#E8D2B5] px-2 py-1 text-xs font-semibold text-[#590907] border border-[#A5A79B]"
+                >
+                  {employees.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route
+            path="/"
+            element={
+              state.role === 'TEAM_MEMBER' ? <Navigate to="/roster" replace /> : <Dashboard />
+            }
+          />
           <Route path="/roster" element={<Roster />} />
-          <Route path="/coverage" element={<Coverage />} />
-          <Route path="/issues" element={<Issues />} />
+          <Route
+            path="/coverage"
+            element={
+              state.role === 'TEAM_MEMBER' ? (
+                <RestrictedCard message="Only Team Leads and Operations Managers can view Client Coverage." />
+              ) : (
+                <Coverage />
+              )
+            }
+          />
+          <Route
+            path="/issues"
+            element={
+              state.role === 'TEAM_MEMBER' ? (
+                <RestrictedCard message="Only Team Leads and Operations Managers can review schedule problems." />
+              ) : (
+                <Issues />
+              )
+            }
+          />
           <Route path="/leaves" element={<Leaves />} />
-          <Route path="/setup" element={<Setup />} />
-          <Route path="/audit" element={<Audit />} />
+          <Route
+            path="/setup"
+            element={
+              state.role !== 'OPS_MANAGER' ? (
+                <RestrictedCard message="Only the Operations Manager can access Team & Rules." />
+              ) : (
+                <Setup />
+              )
+            }
+          />
+          <Route
+            path="/audit"
+            element={
+              state.role !== 'OPS_MANAGER' ? (
+                <RestrictedCard message="Only the Operations Manager can view change history." />
+              ) : (
+                <Audit />
+              )
+            }
+          />
         </Routes>
       </main>
       <HowItWorksModal open={openHowItWorks} onClose={() => setOpenHowItWorks(false)} />

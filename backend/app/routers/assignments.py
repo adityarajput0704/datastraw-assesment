@@ -7,7 +7,8 @@ from app.errors import AppError
 from app.models.organization import Employee, Process
 from app.models.staffing import Assignment
 from app.schemas.master import AssignmentCreate, AssignmentOut, AssignmentUpdate
-from app.services.audit import get_actor_role, write_audit
+from app.services.audit import write_audit
+from app.services.permissions import ActorContext, get_actor_context, require_ops_manager
 
 router = APIRouter(prefix="/assignments", tags=["assignments"])
 
@@ -30,8 +31,9 @@ def list_assignments(
 def create_assignment(
     body: AssignmentCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can change staff assignments.")
     if not db.get(Employee, body.employee_id):
         raise AppError("EMPLOYEE_NOT_FOUND", f"Employee {body.employee_id} not found", 404)
     if not db.get(Process, body.process_id):
@@ -41,7 +43,7 @@ def create_assignment(
     db.flush()
     write_audit(
         db,
-        actor,
+        ctx.role,
         "assignment.create",
         {
             "id": asgn.id,
@@ -60,8 +62,9 @@ def update_assignment(
     assignment_id: int,
     body: AssignmentUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can change staff assignments.")
     asgn = db.get(Assignment, assignment_id)
     if not asgn:
         raise AppError("ASSIGNMENT_NOT_FOUND", f"Assignment {assignment_id} not found", 404)
@@ -74,7 +77,7 @@ def update_assignment(
         setattr(asgn, k, v)
     write_audit(
         db,
-        actor,
+        ctx.role,
         "assignment.update",
         {"id": asgn.id, "fields": list(updates.keys())},
     )
@@ -106,8 +109,9 @@ def delete_assignment(
     assignment_id: int,
     dry_run: bool = Query(default=False),
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can remove staff assignments.")
     asgn = db.get(Assignment, assignment_id)
     if not asgn:
         raise AppError("ASSIGNMENT_NOT_FOUND", f"Assignment {assignment_id} not found", 404)
@@ -117,7 +121,7 @@ def delete_assignment(
     db.delete(asgn)
     write_audit(
         db,
-        actor,
+        ctx.role,
         "assignment.delete",
         {"id": assignment_id, "unstaffed_processes": unstaffed},
     )

@@ -1,17 +1,33 @@
 const API_BASE = '/api/v1';
 
-let currentRole = 'MANAGER';
+let currentRole = 'OPS_MANAGER';
+let currentEmployeeId = null;
+let currentPodId = null;
 
 export function setClientRole(role) {
-  currentRole = role || 'MANAGER';
+  currentRole = role || 'OPS_MANAGER';
+}
+
+export function setClientIdentity({ role, employeeId = null, podId = null }) {
+  currentRole = role || 'OPS_MANAGER';
+  currentEmployeeId = employeeId ?? null;
+  currentPodId = podId ?? null;
 }
 
 export function getClientRole() {
   return currentRole;
 }
 
+export function getClientIdentity() {
+  return {
+    role: currentRole,
+    employeeId: currentEmployeeId,
+    podId: currentPodId,
+  };
+}
+
 /**
- * Fetch wrapper for /api/v1 JSON endpoints with consistent error parsing.
+ * Fetch wrapper for /api/v1 JSON endpoints with role & scope headers.
  * @param {string} path
  * @param {RequestInit} [options]
  * @returns {Promise<any>}
@@ -21,6 +37,8 @@ export async function apiFetch(path, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'X-Role': currentRole,
+    ...(currentEmployeeId ? { 'X-Employee-Id': String(currentEmployeeId) } : {}),
+    ...(currentPodId ? { 'X-Pod-Id': String(currentPodId) } : {}),
     ...(options.headers || {}),
   };
 

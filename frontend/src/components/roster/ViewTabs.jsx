@@ -22,25 +22,32 @@ export default function ViewTabs({
   brands,
   processes,
   employees,
+  role = 'OPS_MANAGER',
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div className="inline-flex flex-wrap rounded-lg border border-[#A5A79B] bg-white p-1 shadow-sm">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            title={v.hint}
-            onClick={() => onViewChange(v.id)}
-            className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
-              view === v.id
-                ? 'bg-[#590907] text-[#E8D2B5]'
-                : 'text-[#2A1A19]/80 hover:bg-[#E8D2B5]/50 hover:text-[#590907]'
-            }`}
-          >
-            {v.label}
-          </button>
-        ))}
+        {VIEWS.map((v) => {
+          const disabled = role === 'POD_LEAD' && v.id === 'company';
+          return (
+            <button
+              key={v.id}
+              type="button"
+              disabled={disabled}
+              title={disabled ? 'Team Leads can only view their own team.' : v.hint}
+              onClick={() => !disabled && onViewChange(v.id)}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                view === v.id
+                  ? 'bg-[#590907] text-[#E8D2B5]'
+                  : disabled
+                    ? 'text-[#2A1A19]/35 cursor-not-allowed'
+                    : 'text-[#2A1A19]/80 hover:bg-[#E8D2B5]/50 hover:text-[#590907]'
+              }`}
+            >
+              {v.label}
+            </button>
+          );
+        })}
       </div>
 
       {view === 'pod' && (
@@ -119,4 +126,5 @@ ViewTabs.propTypes = {
   brands: PropTypes.array.isRequired,
   processes: PropTypes.array.isRequired,
   employees: PropTypes.array.isRequired,
+  role: PropTypes.string,
 };

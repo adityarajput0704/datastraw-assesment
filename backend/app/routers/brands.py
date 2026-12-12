@@ -6,7 +6,8 @@ from app.db import get_db
 from app.errors import AppError
 from app.models.organization import Brand
 from app.schemas.master import BrandCreate, BrandOut, BrandUpdate
-from app.services.audit import get_actor_role, write_audit
+from app.services.audit import write_audit
+from app.services.permissions import ActorContext, get_actor_context, require_ops_manager
 
 router = APIRouter(prefix="/brands", tags=["brands"])
 
@@ -23,8 +24,9 @@ def list_brands(active_only: bool = Query(default=False), db: Session = Depends(
 def create_brand(
     body: BrandCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage clients.")
     existing = db.execute(
         select(Brand).where((Brand.code == body.code) | (Brand.name == body.name))
     ).scalar_one_or_none()
@@ -33,7 +35,7 @@ def create_brand(
     brand = Brand(**body.model_dump())
     db.add(brand)
     db.flush()
-    write_audit(db, actor, "brand.create", {"id": brand.id, "code": brand.code})
+    write_audit(db, ctx.role, "brand.create", {"id": brand.id, "code": brand.code})
     db.commit()
     db.refresh(brand)
     return brand
@@ -44,14 +46,15 @@ def update_brand(
     brand_id: int,
     body: BrandUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage clients.")
     brand = db.get(Brand, brand_id)
     if not brand:
         raise AppError("BRAND_NOT_FOUND", f"Brand {brand_id} not found", status_code=404)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(brand, k, v)
-    write_audit(db, actor, "brand.update", {"id": brand.id, **body.model_dump(exclude_unset=True)})
+    write_audit(db, ctx.role, "brand.update", {"id": brand.id, **body.model_dump(exclude_unset=True)})
     db.commit()
     db.refresh(brand)
     return brand
@@ -61,13 +64,14 @@ def update_brand(
 def soft_delete_brand(
     brand_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage clients.")
     brand = db.get(Brand, brand_id)
     if not brand:
         raise AppError("BRAND_NOT_FOUND", f"Brand {brand_id} not found", status_code=404)
     brand.active = False
-    write_audit(db, actor, "brand.deactivate", {"id": brand_id})
+    write_audit(db, ctx.role, "brand.deactivate", {"id": brand_id})
     db.commit()
     db.refresh(brand)
     return brand

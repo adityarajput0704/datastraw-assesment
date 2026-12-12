@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import AppError
 from app.models.roster import AuditLog
+from app.services.permissions import ROLE_ALIASES, ROLE_OPS_MANAGER, ROLE_POD_LEAD
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "weekly_off_count": 1,
@@ -19,21 +20,25 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "solver_time_limit_seconds": 20,
     "solver_random_seed": 42,
     "solver_workers": 1,
+    "automation_level": 2,
+    "auto_build_days_before_month": 10,
 }
 
 
-def get_actor_role(x_role: str | None = Header(default="MANAGER", alias="X-Role")) -> str:
-    """Read lightweight X-Role header (default MANAGER in Version 1)."""
-    return (x_role or "MANAGER").upper()
+def get_actor_role(x_role: str | None = Header(default="OPS_MANAGER", alias="X-Role")) -> str:
+    """Read normalized X-Role header (default OPS_MANAGER)."""
+    raw = (x_role or "OPS_MANAGER").strip().upper()
+    return ROLE_ALIASES.get(raw, raw)
 
 
 def require_approval_role(role: str) -> None:
-    if role not in {"MANAGER", "POD_LEAD"}:
+    normalized = ROLE_ALIASES.get(role.upper(), role.upper())
+    if normalized not in {ROLE_OPS_MANAGER, ROLE_POD_LEAD}:
         raise AppError(
             code="FORBIDDEN_ROLE",
-            message=f"Role {role} is not allowed to perform approval actions",
+            message="Only Team Leads or Operations Managers can approve requests.",
             status_code=403,
-            details={"role": role, "allowed": ["MANAGER", "POD_LEAD"]},
+            details={"role": role, "allowed": [ROLE_OPS_MANAGER, ROLE_POD_LEAD]},
         )
 
 

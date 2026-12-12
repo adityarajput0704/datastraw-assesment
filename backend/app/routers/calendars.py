@@ -23,7 +23,8 @@ from app.schemas.master import (
     HolidayCreate,
     HolidayOut,
 )
-from app.services.audit import get_actor_role, write_audit
+from app.services.audit import write_audit
+from app.services.permissions import ActorContext, get_actor_context, require_ops_manager
 
 router = APIRouter(tags=["calendars"])
 
@@ -41,8 +42,9 @@ def list_calendar_profiles(db: Session = Depends(get_db)):
 def create_calendar_profile(
     body: CalendarProfileCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage calendars.")
     existing = db.execute(
         select(CalendarProfile).where(CalendarProfile.name == body.name)
     ).scalar_one_or_none()
@@ -51,7 +53,7 @@ def create_calendar_profile(
     cp = CalendarProfile(**body.model_dump())
     db.add(cp)
     db.flush()
-    write_audit(db, actor, "calendar_profile.create", {"id": cp.id, "name": cp.name})
+    write_audit(db, ctx.role, "calendar_profile.create", {"id": cp.id, "name": cp.name})
     db.commit()
     db.refresh(cp)
     return cp
@@ -62,15 +64,16 @@ def update_calendar_profile(
     profile_id: int,
     body: CalendarProfileUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage calendars.")
     cp = db.get(CalendarProfile, profile_id)
     if not cp:
         raise AppError("CALENDAR_PROFILE_NOT_FOUND", f"CalendarProfile {profile_id} not found", 404)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(cp, k, v)
     write_audit(
-        db, actor, "calendar_profile.update", {"id": cp.id, **body.model_dump(exclude_unset=True)}
+        db, ctx.role, "calendar_profile.update", {"id": cp.id, **body.model_dump(exclude_unset=True)}
     )
     db.commit()
     db.refresh(cp)
@@ -96,8 +99,9 @@ def list_calendar_overrides(
 def create_calendar_override(
     body: CalendarOverrideCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage calendar overrides.")
     if not db.get(Process, body.process_id):
         raise AppError("PROCESS_NOT_FOUND", f"Process {body.process_id} not found", 404)
     existing = db.execute(
@@ -116,7 +120,7 @@ def create_calendar_override(
         db.flush()
     write_audit(
         db,
-        actor,
+        ctx.role,
         "calendar_override.upsert",
         {"id": ov.id, "process_id": ov.process_id, "date": ov.date.isoformat()},
     )
@@ -129,13 +133,14 @@ def create_calendar_override(
 def delete_calendar_override(
     override_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage calendar overrides.")
     ov = db.get(CalendarOverride, override_id)
     if not ov:
         raise AppError("CALENDAR_OVERRIDE_NOT_FOUND", f"Override {override_id} not found", 404)
     db.delete(ov)
-    write_audit(db, actor, "calendar_override.delete", {"id": override_id})
+    write_audit(db, ctx.role, "calendar_override.delete", {"id": override_id})
     db.commit()
     return {"deleted": True, "id": override_id}
 
@@ -155,8 +160,9 @@ def list_coverage_rules(
 def create_coverage_rule(
     body: CoverageRuleCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can change coverage rules.")
     if not db.get(Process, body.process_id):
         raise AppError("PROCESS_NOT_FOUND", f"Process {body.process_id} not found", 404)
     rule = CoverageRule(**body.model_dump())
@@ -164,7 +170,7 @@ def create_coverage_rule(
     db.flush()
     write_audit(
         db,
-        actor,
+        ctx.role,
         "coverage_rule.create",
         {"id": rule.id, "process_id": rule.process_id, "min_staff": rule.min_staff},
     )
@@ -178,15 +184,16 @@ def update_coverage_rule(
     rule_id: int,
     body: CoverageRuleUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can change coverage rules.")
     rule = db.get(CoverageRule, rule_id)
     if not rule:
         raise AppError("COVERAGE_RULE_NOT_FOUND", f"CoverageRule {rule_id} not found", 404)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(rule, k, v)
     write_audit(
-        db, actor, "coverage_rule.update", {"id": rule.id, **body.model_dump(exclude_unset=True)}
+        db, ctx.role, "coverage_rule.update", {"id": rule.id, **body.model_dump(exclude_unset=True)}
     )
     db.commit()
     db.refresh(rule)
@@ -197,13 +204,14 @@ def update_coverage_rule(
 def delete_coverage_rule(
     rule_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can change coverage rules.")
     rule = db.get(CoverageRule, rule_id)
     if not rule:
         raise AppError("COVERAGE_RULE_NOT_FOUND", f"CoverageRule {rule_id} not found", 404)
     db.delete(rule)
-    write_audit(db, actor, "coverage_rule.delete", {"id": rule_id})
+    write_audit(db, ctx.role, "coverage_rule.delete", {"id": rule_id})
     db.commit()
     return {"deleted": True, "id": rule_id}
 
@@ -217,14 +225,15 @@ def list_holidays(db: Session = Depends(get_db)):
 def create_holiday(
     body: HolidayCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage public holidays.")
     hol = PublicHoliday(**body.model_dump())
     db.add(hol)
     db.flush()
     write_audit(
         db,
-        actor,
+        ctx.role,
         "holiday.create",
         {"id": hol.id, "date": hol.date.isoformat(), "name": hol.name},
     )
@@ -237,12 +246,13 @@ def create_holiday(
 def delete_holiday(
     holiday_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can manage public holidays.")
     hol = db.get(PublicHoliday, holiday_id)
     if not hol:
         raise AppError("HOLIDAY_NOT_FOUND", f"Holiday {holiday_id} not found", 404)
     db.delete(hol)
-    write_audit(db, actor, "holiday.delete", {"id": holiday_id})
+    write_audit(db, ctx.role, "holiday.delete", {"id": holiday_id})
     db.commit()
     return {"deleted": True, "id": holiday_id}

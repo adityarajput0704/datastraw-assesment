@@ -54,9 +54,14 @@ export default function Issues() {
     }
   }, [focusGroupId]);
 
+  const past = isPastMonth(state.month);
+  const monthLabel = formatMonthLabel(state.month);
+  const isOpsManager = state.role === 'OPS_MANAGER' || state.role === 'MANAGER';
+  const effectivePodFilter = state.role === 'POD_LEAD' && state.podId ? String(state.podId) : podFilter;
+
   const { data: groupedData, isLoading } = useGroupedIssues(selectedPlan?.id, {
     state: stateFilter,
-    pod: podFilter,
+    pod: effectivePodFilter,
     brand: brandFilter,
   });
 
@@ -68,9 +73,6 @@ export default function Issues() {
   const repairPrevMut = useRepairPreview(selectedPlan?.id);
   const repairApplyMut = useApplyRepair(selectedPlan?.id);
   const publishMut = usePublishPlan(selectedPlan?.id);
-
-  const past = isPastMonth(state.month);
-  const monthLabel = formatMonthLabel(state.month);
 
   const allGroups = groupedData?.groups || [];
   const setupGroups = allGroups.filter((g) => g.kind === 'SETUP');
@@ -202,12 +204,18 @@ export default function Issues() {
                 {selectedPlan.status === 'PUBLISHED' && (
                   <button
                     type="button"
+                    disabled={!isOpsManager}
+                    title={
+                      isOpsManager
+                        ? 'Start a new editable draft'
+                        : 'Only the Operations Manager can start a revised draft.'
+                    }
                     onClick={async () => {
                       const draft = await reviseMut.mutateAsync();
                       dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
                       pushToast(`Started new draft (version ${draft.version})`, 'success');
                     }}
-                    className="rounded-md bg-[#E8D2B5] border border-[#590907]/40 px-3 py-1.5 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]/80"
+                    className="rounded-md bg-[#E8D2B5] border border-[#590907]/40 px-3 py-1.5 text-xs font-semibold text-[#590907] hover:bg-[#E8D2B5]/80 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Start revised draft
                   </button>
@@ -240,11 +248,13 @@ export default function Issues() {
                 </button>
                 <button
                   type="button"
-                  disabled={!canPublish || publishMut.isPending}
+                  disabled={!isOpsManager || !canPublish || publishMut.isPending}
                   title={
-                    canPublish
-                      ? 'Make this the official schedule'
-                      : publishFailures.join(' · ')
+                    !isOpsManager
+                      ? 'Only the Operations Manager can publish.'
+                      : canPublish
+                        ? 'Make this the official schedule'
+                        : publishFailures.join(' · ')
                   }
                   onClick={handlePublish}
                   className="rounded-md bg-[#590907] px-4 py-1.5 text-xs font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:bg-[#A5A79B]/40 disabled:text-[#2A1A19]/60"
@@ -401,6 +411,8 @@ export default function Issues() {
           onAcknowledgeGroup={handleAcknowledgeGroup}
           applyingFixId={applyingFixId}
           readOnly={past || selectedPlan.status !== 'DRAFT'}
+          canAcceptRisk={isOpsManager}
+          canManageSetup={isOpsManager}
           focusGroupId={focusGroupId}
           emptyMessage={
             stateFilter === 'OPEN'

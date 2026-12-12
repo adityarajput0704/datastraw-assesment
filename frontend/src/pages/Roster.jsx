@@ -220,13 +220,29 @@ export default function Roster() {
     }
   }, [jobData, monthLabel, dispatch, pushToast, qc]);
 
-  const rosterParams = {
-    view: state.view,
-    pod: state.view === 'pod' ? state.filters.podId || pods[0]?.id : undefined,
-    brand: state.view === 'brand' ? state.filters.brandId || brands[0]?.id : undefined,
-    process: state.view === 'process' ? state.filters.processId || processes[0]?.id : undefined,
-    employee: state.view === 'employee' ? state.filters.employeeId || employees[0]?.id : undefined,
-  };
+  const isOpsManager = state.role === 'OPS_MANAGER' || state.role === 'MANAGER';
+  const isPodLead = state.role === 'POD_LEAD';
+  const isTeamMember = state.role === 'TEAM_MEMBER' || state.role === 'AGENT';
+
+  const scopedPods = isPodLead && state.podId ? pods.filter((p) => p.id === state.podId) : pods;
+  const scopedBrands = isPodLead && state.podId ? brands.filter((b) => b.pod_id === state.podId) : brands;
+  const scopedEmployees = isPodLead && state.podId ? employees.filter((e) => e.pod_id === state.podId) : employees;
+
+  const rosterParams = isTeamMember
+    ? {
+        view: 'employee',
+        employee: state.employeeId || employees[0]?.id,
+      }
+    : {
+        view: isPodLead && state.view === 'company' ? 'pod' : state.view,
+        pod:
+          (isPodLead && state.view === 'company' ? 'pod' : state.view) === 'pod'
+            ? (isPodLead ? state.podId : state.filters.podId) || scopedPods[0]?.id
+            : undefined,
+        brand: state.view === 'brand' ? state.filters.brandId || scopedBrands[0]?.id : undefined,
+        process: state.view === 'process' ? state.filters.processId || processes[0]?.id : undefined,
+        employee: state.view === 'employee' ? state.filters.employeeId || scopedEmployees[0]?.id : undefined,
+      };
 
   const { data: rosterData, isLoading: loadingRoster } = useRoster(
     selectedPlan?.id,
@@ -311,7 +327,7 @@ export default function Roster() {
               value={state.month}
               onChange={(m) => dispatch({ type: 'SET_MONTH', month: m })}
             />
-            {selectedPlan && (
+            {selectedPlan && !isTeamMember && (
               <a
                 href={`/api/v1/plans/${selectedPlan.id}/export?format=csv`}
                 className="rounded-md border border-[#A5A79B] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A1A19] hover:bg-[#E8D2B5]/40"
@@ -319,7 +335,7 @@ export default function Roster() {
                 Download CSV
               </a>
             )}
-            {!past && selectedPlan && selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
+            {!past && !isTeamMember && selectedPlan && selectedPlan.is_stale && selectedPlan.status === 'DRAFT' && (
               <button
                 type="button"
                 onClick={async () => {
@@ -334,24 +350,36 @@ export default function Roster() {
                 Check again
               </button>
             )}
-            {!past && selectedPlan && selectedPlan.status === 'PUBLISHED' && (
+            {!past && !isTeamMember && selectedPlan && selectedPlan.status === 'PUBLISHED' && (
               <button
                 type="button"
+                disabled={!isOpsManager}
+                title={
+                  isOpsManager
+                    ? 'Start a new draft revision'
+                    : 'Only the Operations Manager can start a revised draft.'
+                }
                 onClick={async () => {
                   const draft = await reviseMut.mutateAsync();
                   dispatch({ type: 'SET_PLAN_ID', planId: draft.id });
                   pushToast(`Started new draft (version ${draft.version})`, 'success');
                 }}
-                className="rounded-md bg-[#590907] px-3 py-1.5 text-xs font-semibold text-[#E8D2B5]"
+                className="rounded-md bg-[#590907] px-3 py-1.5 text-xs font-semibold text-[#E8D2B5] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Start revised draft
               </button>
             )}
-            {!past && selectedPlan && selectedPlan.status === 'DRAFT' && (
+            {!past && !isTeamMember && selectedPlan && selectedPlan.status === 'DRAFT' && (
               <button
                 type="button"
-                disabled={!canPublish || publishMut.isPending}
-                title={canPublish ? 'Publish schedule' : publishFailures.join(' · ')}
+                disabled={!isOpsManager || !canPublish || publishMut.isPending}
+                title={
+                  !isOpsManager
+                    ? 'Only the Operations Manager can publish.'
+                    : canPublish
+                      ? 'Publish schedule'
+                      : publishFailures.join(' · ')
+                }
                 onClick={async () => {
                   try {
                     await publishMut.mutateAsync();
@@ -365,12 +393,17 @@ export default function Roster() {
                 Publish
               </button>
             )}
-            {!past && (
+            {!past && !isTeamMember && (
               <button
                 type="button"
-                disabled={Boolean(activeJobId)}
+                disabled={!isOpsManager || Boolean(activeJobId)}
+                title={
+                  isOpsManager
+                    ? 'Build a new monthly draft'
+                    : 'Only the Operations Manager can build a new schedule draft.'
+                }
                 onClick={() => setOpenGen(true)}
-                className="rounded-md bg-[#590907] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#590907]/90 disabled:opacity-50"
+                className="rounded-md bg-[#590907] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#590907]/90 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {activeJobId ? 'Building...' : 'Build new draft'}
               </button>
@@ -471,16 +504,19 @@ export default function Roster() {
       {/* Always-visible 1-line Legend */}
       <Legend />
 
-      <ViewTabs
-        view={state.view}
-        onViewChange={(v) => dispatch({ type: 'SET_VIEW', view: v })}
-        filters={state.filters}
-        onFilterChange={(f) => dispatch({ type: 'SET_FILTERS', filters: f })}
-        pods={pods}
-        brands={brands}
-        processes={processes}
-        employees={employees}
-      />
+      {!isTeamMember && (
+        <ViewTabs
+          view={rosterParams.view}
+          onViewChange={(v) => dispatch({ type: 'SET_VIEW', view: v })}
+          filters={state.filters}
+          onFilterChange={(f) => dispatch({ type: 'SET_FILTERS', filters: f })}
+          pods={scopedPods}
+          brands={scopedBrands}
+          processes={processes}
+          employees={scopedEmployees}
+          role={state.role}
+        />
+      )}
 
       {!selectedPlan ? (
         <div className="rounded-xl border border-dashed border-[#A5A79B] bg-white p-10 text-center">
@@ -507,6 +543,10 @@ export default function Roster() {
             employeeClientsMap={employeeClientsMap}
             onlyProblemDays={onlyProblemDays}
             onCellSelect={(empId, cell) => {
+              if (isTeamMember) {
+                pushToast('Only Team Leads and Operations Managers can edit shifts.', 'info');
+                return;
+              }
               if (past) {
                 pushToast('Past months are read-only.', 'info');
                 return;
@@ -515,16 +555,19 @@ export default function Roster() {
               if (row) setSelectedCell({ employee: row.employee, cell });
             }}
             onProblemDotClick={(empId, cell, issues) => {
+              if (isTeamMember) return;
               const row = rosterData?.rows?.find((r) => r.employee.id === empId);
               if (row) {
                 setProblemPanel({ employee: row.employee, cell, issues });
               }
             }}
           />
-          <CoverageStrip
-            days={rosterData?.days || []}
-            coverage={rosterData?.coverage || []}
-          />
+          {!isTeamMember && (
+            <CoverageStrip
+              days={rosterData?.days || []}
+              coverage={rosterData?.coverage || []}
+            />
+          )}
           <CellPopover
             plan={selectedPlan}
             employee={selectedCell?.employee}

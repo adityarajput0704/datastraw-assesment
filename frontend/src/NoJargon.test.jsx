@@ -260,7 +260,7 @@ describe('Ground rule 2: No developer jargon or ISO dates in rendered screen tex
       ['Leaves', 'Mon 14 Dec'],
       ['Client Coverage', 'Missing 1'],
       ['Team & Rules', 'Aarav'],
-      ['History', 'Manager built December 2026 draft (version 1).'],
+      ['History', 'Operations Manager built December 2026 draft (version 1).'],
     ]) {
       await userEvent.click(screen.getByRole('link', { name: linkText }));
       await waitFor(() => {

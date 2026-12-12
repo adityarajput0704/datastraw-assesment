@@ -6,7 +6,8 @@ from app.db import get_db
 from app.errors import AppError
 from app.models.organization import Pod
 from app.schemas.master import PodCreate, PodOut, PodUpdate
-from app.services.audit import get_actor_role, write_audit
+from app.services.audit import write_audit
+from app.services.permissions import ActorContext, get_actor_context, require_ops_manager
 
 router = APIRouter(prefix="/pods", tags=["pods"])
 
@@ -20,15 +21,16 @@ def list_pods(db: Session = Depends(get_db)):
 def create_pod(
     body: PodCreate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can create or edit teams.")
     existing = db.execute(select(Pod).where(Pod.name == body.name)).scalar_one_or_none()
     if existing:
         raise AppError("DUPLICATE_POD", f"Pod '{body.name}' already exists", status_code=409)
     pod = Pod(**body.model_dump())
     db.add(pod)
     db.flush()
-    write_audit(db, actor, "pod.create", {"id": pod.id, "name": pod.name})
+    write_audit(db, ctx.role, "pod.create", {"id": pod.id, "name": pod.name})
     db.commit()
     db.refresh(pod)
     return pod
@@ -39,14 +41,15 @@ def update_pod(
     pod_id: int,
     body: PodUpdate,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can create or edit teams.")
     pod = db.get(Pod, pod_id)
     if not pod:
         raise AppError("POD_NOT_FOUND", f"Pod {pod_id} not found", status_code=404)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(pod, k, v)
-    write_audit(db, actor, "pod.update", {"id": pod.id, **body.model_dump(exclude_unset=True)})
+    write_audit(db, ctx.role, "pod.update", {"id": pod.id, **body.model_dump(exclude_unset=True)})
     db.commit()
     db.refresh(pod)
     return pod
@@ -56,12 +59,13 @@ def update_pod(
 def delete_pod(
     pod_id: int,
     db: Session = Depends(get_db),
-    actor: str = Depends(get_actor_role),
+    ctx: ActorContext = Depends(get_actor_context),
 ):
+    require_ops_manager(ctx, "Only the Operations Manager can remove teams.")
     pod = db.get(Pod, pod_id)
     if not pod:
         raise AppError("POD_NOT_FOUND", f"Pod {pod_id} not found", status_code=404)
     db.delete(pod)
-    write_audit(db, actor, "pod.delete", {"id": pod_id})
+    write_audit(db, ctx.role, "pod.delete", {"id": pod_id})
     db.commit()
     return {"deleted": True, "id": pod_id}

@@ -4,10 +4,10 @@ import { useRosterContext } from '../state/RosterContext.jsx';
 import { formatMonthLabel, formatPlainDateTime } from '../utils/dateHelpers.js';
 
 function actorLabel(actor) {
-  if (!actor || actor === 'MANAGER') return 'Manager';
+  if (!actor || actor === 'MANAGER' || actor === 'OPS_MANAGER') return 'Operations Manager';
   if (actor === 'POD_LEAD') return 'Team Lead';
   if (actor === 'SYSTEM') return 'System';
-  if (actor === 'AGENT') return 'Agent';
+  if (actor === 'AGENT' || actor === 'TEAM_MEMBER') return 'Team Member';
   return actor;
 }
 

@@ -199,7 +199,7 @@ export default function Dashboard() {
             </p>
           </div>
           <div className="mt-4">
-            {setupCount > 0 ? (
+            {setupCount > 0 && (state.role === 'OPS_MANAGER' || state.role === 'MANAGER') ? (
               <Link
                 to="/setup?tab=Assignments"
                 className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90"
@@ -257,7 +257,17 @@ export default function Dashboard() {
             ) : (
               <button
                 type="button"
-                disabled={past || Boolean(jobId) || generateMut.isPending}
+                disabled={
+                  (state.role !== 'OPS_MANAGER' && state.role !== 'MANAGER') ||
+                  past ||
+                  Boolean(jobId) ||
+                  generateMut.isPending
+                }
+                title={
+                  state.role === 'OPS_MANAGER' || state.role === 'MANAGER'
+                    ? 'Build the monthly draft schedule'
+                    : 'Only the Operations Manager can build a new schedule draft.'
+                }
                 onClick={handleQuickGenerate}
                 className="inline-flex w-full items-center justify-center rounded-lg bg-[#590907] px-4 py-2 text-sm font-semibold text-[#E8D2B5] hover:bg-[#590907]/90 disabled:opacity-50"
               >

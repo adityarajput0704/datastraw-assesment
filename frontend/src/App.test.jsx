@@ -18,7 +18,7 @@ describe('App scaffold and How this works', () => {
 
     expect(screen.getByText('Smart Roster')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Problems' })).toBeInTheDocument();
-    expect(screen.getByText('Signed in as')).toBeInTheDocument();
+    expect(screen.getByText('Viewing as:')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /roster/i })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'How this works' }));
