@@ -18,6 +18,7 @@ from app.engines.calendar_engine import (
     required,
     week_monday,
 )
+from app.engines.plain_text import format_plain_date
 from app.engines.snapshot import CoverageCellData, EntryData, Snapshot
 
 
@@ -139,15 +140,20 @@ def _build_gap_cause_and_options(
                 affected_brands.add(bname)
             if status in ("LEAVE", "COMP_OFF"):
                 lv = blocking_leave_on(snapshot, emp.id, target_date)
-                lv_range = f" ({lv.start_date} to {lv.end_date})" if lv else ""
-                missing_reasons.append(f"{emp.name} is on {status.lower()}{lv_range}")
+                lv_range = (
+                    f" ({format_plain_date(lv.start_date)} to {format_plain_date(lv.end_date)})"
+                    if lv
+                    else ""
+                )
+                label = "comp-off" if status == "COMP_OFF" else "approved leave"
+                missing_reasons.append(f"{emp.name} is on {label}{lv_range}")
                 cause_code = "LEAVE_BLOCKS"
             elif status == "WEEKLY_OFF":
                 missing_reasons.append(f"{emp.name} is on weekly off")
                 if cause_code != "LEAVE_BLOCKS":
                     cause_code = "WEEKLY_OFF"
             else:
-                missing_reasons.append(f"{emp.name} is {status.lower()}")
+                missing_reasons.append(f"{emp.name} is {status.lower().replace('_', ' ')}")
 
     why_text = "; ".join(missing_reasons) if missing_reasons else "Assigned staff not working"
     other_brands = sorted(b for b in affected_brands if b != snapshot.brands[proc.brand_id].name)
@@ -162,7 +168,7 @@ def _build_gap_cause_and_options(
             emp = snapshot.employees[asgn.employee_id]
             if employee_can_work(snapshot, emp, target_date):
                 options.append({"type": "USE_BACKUP", "employee_id": emp.id, "label": f"Use backup {emp.name}"})
-    options.append({"type": "ACCEPT_RISK", "label": "Accept gap with written reason"})
+    options.append({"type": "ACCEPT_RISK", "label": "Leave as is (give a reason)"})
     return cause_code, f"{why_text}. {impact_text}", other_brands, options
 
 
@@ -276,6 +282,67 @@ def validate(
 
             # PROCESS_UNSTAFFED
             if len(assigned_emp_ids) == 0:
+                all_proc_asgns = [a for a in snapshot.assignments if a.process_id == proc.id]
+                leaver_emp = None
+                joiner_emp = None
+                joiner_start = None
+                for a in all_proc_asgns:
+                    emp_obj = snapshot.employees.get(a.employee_id)
+                    if emp_obj is None or not emp_obj.active:
+                        continue
+                    if emp_obj.left_on is not None and emp_obj.left_on < d:
+                        leaver_emp = emp_obj
+                        break
+                    eff_start = max(a.start_date, emp_obj.joined_on or a.start_date)
+                    if eff_start > d:
+                        joiner_emp = emp_obj
+                        joiner_start = eff_start
+                        break
+
+                if leaver_emp is not None:
+                    cause = "EMPLOYEE_LEFT"
+                    iss_emp_id = leaver_emp.id
+                    msg = (
+                        f"{proc.name} has nobody working on {format_plain_date(d)} "
+                        f"because {leaver_emp.name}'s last working day was {format_plain_date(leaver_emp.left_on)}."
+                    )
+                    det = {
+                        "needed": req,
+                        "working": supply,
+                        "assigned": 0,
+                        "cause": cause,
+                        "employee_name": leaver_emp.name,
+                        "left_on": leaver_emp.left_on.isoformat(),
+                    }
+                elif joiner_emp is not None and joiner_start is not None:
+                    cause = "EMPLOYEE_NOT_STARTED"
+                    iss_emp_id = joiner_emp.id
+                    msg = (
+                        f"{proc.name} has nobody working on {format_plain_date(d)} "
+                        f"because {joiner_emp.name} starts on {format_plain_date(joiner_start)}."
+                    )
+                    det = {
+                        "needed": req,
+                        "working": supply,
+                        "assigned": 0,
+                        "cause": cause,
+                        "employee_name": joiner_emp.name,
+                        "starts_on": joiner_start.isoformat(),
+                    }
+                else:
+                    cause = "NO_ASSIGNED_STAFF"
+                    iss_emp_id = None
+                    msg = (
+                        f"{proc.name} has nobody assigned on {format_plain_date(d)} "
+                        f"({req} needed)."
+                    )
+                    det = {
+                        "needed": req,
+                        "working": supply,
+                        "assigned": 0,
+                        "cause": cause,
+                    }
+
                 issues.append(
                     _make_issue(
                         code="PROCESS_UNSTAFFED",
@@ -283,18 +350,11 @@ def validate(
                         level="COVERAGE",
                         fingerprint=f"PROCESS_UNSTAFFED:p:{proc.id}:d:{d.isoformat()}",
                         date=d,
+                        employee_id=iss_emp_id,
                         brand_id=proc.brand_id,
                         process_id=proc.id,
-                        message=(
-                            f"{brand_name} / {proc.name} has 0 assigned staff on {d.isoformat()} "
-                            f"({req} required)."
-                        ),
-                        details={
-                            "needed": req,
-                            "working": supply,
-                            "assigned": 0,
-                            "cause": "NO_ASSIGNED_STAFF",
-                        },
+                        message=msg,
+                        details=det,
                     )
                 )
                 continue
@@ -311,7 +371,7 @@ def validate(
                         brand_id=proc.brand_id,
                         process_id=proc.id,
                         message=(
-                            f"{brand_name} / {proc.name} needs {req} staff on {d.isoformat()}, "
+                            f"{proc.name} needs {req} people on {format_plain_date(d)}, "
                             f"but only {len(assigned_emp_ids)} assigned."
                         ),
                         details={
@@ -330,6 +390,19 @@ def validate(
                 for eid in assigned_emp_ids
                 if employee_can_work(snapshot, snapshot.employees[eid], d)
             }
+            off_emp_id = next(
+                (
+                    a.employee_id
+                    for a in assigned
+                    if (entries.get((a.employee_id, d)) is None or entries[(a.employee_id, d)].status != "WORK")
+                ),
+                None,
+            )
+            off_emp_name = (
+                snapshot.employees[off_emp_id].name
+                if off_emp_id and off_emp_id in snapshot.employees
+                else None
+            )
             if len(possible_emp_ids) < req:
                 cause_code, why_impact, other_brands, options = _build_gap_cause_and_options(
                     snapshot, proc, d, assigned, entries
@@ -341,17 +414,19 @@ def validate(
                         level="COVERAGE",
                         fingerprint=f"UNAVOIDABLE_GAP:p:{proc.id}:d:{d.isoformat()}",
                         date=d,
+                        employee_id=off_emp_id,
                         brand_id=proc.brand_id,
                         process_id=proc.id,
                         message=(
-                            f"{brand_name} / {proc.name} has {supply} of {req} required on {d.isoformat()} "
-                            f"(unavoidable: {why_impact})"
+                            f"{proc.name} has {supply} of {req} needed on {format_plain_date(d)} "
+                            f"({why_impact})"
                         ),
                         details={
                             "needed": req,
                             "working": supply,
                             "max_possible": len(possible_emp_ids),
                             "cause": cause_code,
+                            "employee_name": off_emp_name,
                             "other_brands": other_brands,
                             "options": options,
                         },
@@ -372,16 +447,18 @@ def validate(
                         level="COVERAGE",
                         fingerprint=f"COVERAGE_GAP:p:{proc.id}:d:{d.isoformat()}",
                         date=d,
+                        employee_id=off_emp_id,
                         brand_id=proc.brand_id,
                         process_id=proc.id,
                         message=(
-                            f"{brand_name} / {proc.name} has {supply} of {req} required on {d.isoformat()} "
+                            f"{proc.name} has {supply} of {req} needed on {format_plain_date(d)} "
                             f"({none_working}{why_impact})"
                         ),
                         details={
                             "needed": req,
                             "working": supply,
                             "cause": cause_code,
+                            "employee_name": off_emp_name,
                             "other_brands": other_brands,
                             "options": options,
                         },
@@ -715,6 +792,32 @@ def validate(
 
     # 3. Plan-wide / group checks (only on full validation or when scope is None)
     if scope is None:
+        # EMPLOYEE_UNASSIGNED (active employee with no active process assignment in the month)
+        month_start, month_end = snapshot.dates[0], snapshot.dates[-1]
+        for emp in snapshot.employees.values():
+            if not emp.active:
+                continue
+            has_asgn = any(
+                a.employee_id == emp.id
+                and a.start_date <= month_end
+                and (a.end_date is None or a.end_date >= month_start)
+                and a.process_id in snapshot.processes
+                and snapshot.processes[a.process_id].active
+                for a in snapshot.assignments
+            )
+            if not has_asgn:
+                issues.append(
+                    _make_issue(
+                        code="EMPLOYEE_UNASSIGNED",
+                        severity="WARNING",
+                        level="COVERAGE",
+                        fingerprint=f"EMPLOYEE_UNASSIGNED:e:{emp.id}",
+                        employee_id=emp.id,
+                        message=f"{emp.name} is not assigned to any client work yet.",
+                        details={"cause": "EMPLOYEE_UNASSIGNED", "employee_name": emp.name},
+                    )
+                )
+
         # CARRY_IN_MISSING
         if not snapshot.has_prev_published_plan:
             issues.append(

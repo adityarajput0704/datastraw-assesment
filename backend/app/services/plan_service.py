@@ -12,6 +12,7 @@ from app.engines.calendar_engine import is_operating, required
 from app.engines.preflight import run_preflight
 from app.engines.snapshot import CoverageCellData, EntryData, Snapshot
 from app.engines.solver import SolverFailedError, solve_roster
+from app.engines.suggestions import auto_cover_gaps
 from app.engines.validator import (
     IssueResult,
     compute_supply,
@@ -124,7 +125,10 @@ def execute_generation_job(job_id: int, bind) -> None:
         snapshot = build_snapshot(db, job.month, override_settings=override_settings or None)
         preflight = run_preflight(snapshot)
         solver_res = solve_roster(snapshot)
-        issues = validate(snapshot, solver_res.entries, list(solver_res.coverage))
+        covered_entries, covered_cov = auto_cover_gaps(
+            snapshot, solver_res.entries, list(solver_res.coverage)
+        )
+        issues = validate(snapshot, covered_entries, covered_cov)
 
         max_ver = db.execute(
             select(func.coalesce(func.max(RosterPlan.version), 0)).where(
@@ -153,7 +157,7 @@ def execute_generation_job(job_id: int, bind) -> None:
         db.add(plan)
         db.flush()
 
-        for entry in solver_res.entries.values():
+        for entry in covered_entries.values():
             db.add(
                 RosterEntry(
                     plan_id=plan.id,
@@ -167,7 +171,7 @@ def execute_generation_job(job_id: int, bind) -> None:
                 )
             )
 
-        for cov in solver_res.coverage:
+        for cov in covered_cov:
             db.add(
                 RosterCoverage(
                     plan_id=plan.id,
@@ -522,8 +526,13 @@ def build_dashboard_summary(db: Session, month: str) -> dict[str, Any]:
     required_shifts = 0
     covered_shifts = 0
     top_issues: list[dict[str, Any]] = []
+    setup_problems_count = 0
+    schedule_problems_count = 0
+    problem_groups: list[dict[str, Any]] = []
 
     if active_plan is not None:
+        from app.services.issue_service import list_grouped_issues
+
         cov_matrix = build_coverage_matrix(db, active_plan)["coverage"]
         for row in cov_matrix:
             if row["required"] > 0:
@@ -531,6 +540,11 @@ def build_dashboard_summary(db: Session, month: str) -> dict[str, Any]:
                 covered_shifts += min(row["supply"], row["required"])
         if required_shifts > 0:
             coverage_pct = round(100.0 * covered_shifts / required_shifts, 1)
+
+        grouped = list_grouped_issues(db, active_plan, state=IssueState.OPEN)
+        setup_problems_count = grouped["setup_count"]
+        schedule_problems_count = grouped["schedule_count"]
+        problem_groups = grouped["groups"][:5]
 
         issues = db.execute(
             select(Issue)
@@ -563,6 +577,9 @@ def build_dashboard_summary(db: Session, month: str) -> dict[str, Any]:
         "coverage_pct": coverage_pct,
         "required_shifts": required_shifts,
         "covered_shifts": covered_shifts,
+        "setup_problems_count": setup_problems_count,
+        "schedule_problems_count": schedule_problems_count,
+        "problem_groups": problem_groups,
         "top_issues": top_issues,
     }
 

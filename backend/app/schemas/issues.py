@@ -29,3 +29,8 @@ class LockCellsRequest(BaseModel):
 
 class AcknowledgeIssueRequest(BaseModel):
     reason: str | None = None
+
+
+class AcknowledgeGroupRequest(BaseModel):
+    issue_ids: list[int] = Field(min_length=1)
+    reason: str | None = None

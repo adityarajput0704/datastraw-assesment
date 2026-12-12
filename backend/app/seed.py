@@ -34,12 +34,14 @@ logger = logging.getLogger(__name__)
 
 def _seed_plan_for_month(db: Session, month: str, name: str, status: PlanStatus) -> RosterPlan:
     from app.engines.solver import solve_roster
+    from app.engines.suggestions import auto_cover_gaps
     from app.engines.validator import validate
     from app.repositories.snapshot_repo import build_snapshot
 
     snap = build_snapshot(db, month)
     res = solve_roster(snap)
-    issues = validate(snap, res.entries, list(res.coverage))
+    covered_entries, covered_cov = auto_cover_gaps(snap, res.entries, list(res.coverage))
+    issues = validate(snap, covered_entries, covered_cov)
 
     plan = RosterPlan(
         month=month,
@@ -52,7 +54,7 @@ def _seed_plan_for_month(db: Session, month: str, name: str, status: PlanStatus)
     db.add(plan)
     db.flush()
 
-    for ent in res.entries.values():
+    for ent in covered_entries.values():
         db.add(
             RosterEntry(
                 plan_id=plan.id,
@@ -65,7 +67,7 @@ def _seed_plan_for_month(db: Session, month: str, name: str, status: PlanStatus)
                 note=ent.note,
             )
         )
-    for cov in res.coverage:
+    for cov in covered_cov:
         db.add(
             RosterCoverage(
                 plan_id=plan.id,
@@ -174,7 +176,7 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         # Pod Alpha (9)
         ("E001", "Neha", "Alpha", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
         ("E002", "Aarav", "Alpha", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [6], None, None),
-        ("E003", "Rohan", "Alpha", EmployeeRole.AGENT, ["CS", "RET"], [2], None, None),
+        ("E003", "Rohan", "Alpha", EmployeeRole.AGENT, ["CS", "RET"], [1], None, None),
         ("E004", "Meera", "Alpha", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
         ("E005", "Kabir", "Alpha", EmployeeRole.AGENT, ["CS", "ACC"], [3], None, None),
         ("E006", "Zoya", "Alpha", EmployeeRole.AGENT, ["OTHER"], [6], None, None),
@@ -182,14 +184,14 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         ("E008", "Sana", "Alpha", EmployeeRole.AGENT, ["CS", "ACC", "RET"], [0], None, None),
         ("E009", "Isha", "Alpha", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [2], None, None),
         # Pod Bravo (9)
-        ("E010", "Arjun", "Bravo", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E010", "Arjun", "Bravo", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [3], None, None),
         ("E011", "Priya", "Bravo", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [4], None, None),
-        ("E012", "Kiran", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E012", "Kiran", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [4], None, None),
         ("E013", "Ananya", "Bravo", EmployeeRole.AGENT, ["CS", "ACC"], [2], None, None),
         ("E014", "Tara", "Bravo", EmployeeRole.AGENT, ["CS", "RET", "NDR"], [6], None, None),
         ("E015", "Vivaan", "Bravo", EmployeeRole.AGENT, ["CS", "ACC"], [5], None, None),
         ("E016", "Diya", "Bravo", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
-        ("E017", "Om", "Bravo", EmployeeRole.AGENT, ["CS", "NDR"], [], date(2026, 12, 16), None),
+        ("E017", "Om", "Bravo", EmployeeRole.AGENT, ["CS", "NDR"], [0], date(2026, 12, 16), None),
         ("E018", "Vikram", "Bravo", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [1], None, None),
         # Pod Charlie (9)
         ("E019", "Sneha", "Charlie", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
@@ -202,19 +204,26 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         ("E026", "Maya", "Charlie", EmployeeRole.AGENT, ["CS", "RET", "NDR"], [6], None, None),
         ("E027", "Reyansh", "Charlie", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [4], None, None),
         # Pod Delta (9)
-        ("E028", "Tanvi", "Delta", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [6], None, None),
+        ("E028", "Tanvi", "Delta", EmployeeRole.LEAD, ["CS", "ACC", "RET", "NDR"], [1], None, None),
         ("E029", "Ishaan", "Delta", EmployeeRole.AGENT, ["CS", "ACC"], [6], None, None),
-        ("E030", "Kavya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
+        ("E030", "Kavya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [0], None, None),
         ("E031", "Manav", "Delta", EmployeeRole.AGENT, ["CS", "ACC", "NDR"], [5], None, None),
-        ("E032", "Ira", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
-        ("E033", "Nikhil", "Delta", EmployeeRole.AGENT, ["CS", "ACC"], [2], None, None),
-        ("E034", "Aanya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [6], None, None),
-        ("E035", "Varun", "Delta", EmployeeRole.AGENT, ["CS", "NDR"], [6], None, None),
+        ("E032", "Ira", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [2], None, None),
+        ("E033", "Nikhil", "Delta", EmployeeRole.AGENT, ["CS", "ACC"], [1], None, None),
+        ("E034", "Aanya", "Delta", EmployeeRole.AGENT, ["CS", "RET"], [4], None, None),
+        ("E035", "Varun", "Delta", EmployeeRole.AGENT, ["CS", "NDR"], [5], None, None),
         ("E036", "Simran", "Delta", EmployeeRole.FLOATER, ["CS", "ACC", "RET", "NDR"], [3], None, None),
     ]
 
     emp_by_code: dict[str, Employee] = {}
     for code, name, pod_name, role, skills, pref_off, joined_on, left_on in employee_specs:
+        # Floaters can cover a single-resource brand's multiple processes (up to 3) on an off day;
+        # Vikram stays at 2 so NovaCare (2 procs) uses his full capacity on 22 Dec vs PureLeaf.
+        backup_conc = 1
+        if role == EmployeeRole.FLOATER:
+            backup_conc = 2 if code == "E018" else 3
+        elif role == EmployeeRole.LEAD:
+            backup_conc = 2
         emp = Employee(
             code=code,
             name=name,
@@ -222,7 +231,7 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
             role=role,
             skills=skills,
             preferred_off_weekdays=pref_off,
-            max_backup_concurrency=1,
+            max_backup_concurrency=backup_conc,
             active=True,
             joined_on=joined_on or date(2025, 1, 1),
             left_on=left_on,
@@ -302,22 +311,27 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         ("Kinetix", "KINE", "Alpha", "E006", None, ProcessPriority.NORMAL),  # Unavoidable gap (OTHER, no backup)
         ("NovaCare", "NOVA", "Bravo", "E011", "E018", ProcessPriority.HIGH),
         ("PureLeaf", "PURE", "Bravo", "E013", "E018", ProcessPriority.NORMAL),
-        ("Skyline", "SKYL", "Charlie", "E021", None, ProcessPriority.NORMAL),  # Aditya leaves Mar 18 -> unstaffed after
+        ("Skyline", "SKYL", "Charlie", "E021", None, ProcessPriority.NORMAL),  # Aditya leaves Dec 18 -> unstaffed after
     ]
     for bname, bcode, pname, owner_code, backup_code, prio in single_365_specs:
-        pts = [("OTHER", cp_365, prio), ("OTHER", cp_365, ProcessPriority.NORMAL)] if bcode == "KINE" else [
-            ("CS", cp_365, prio),
-            ("ACC", cp_365, ProcessPriority.NORMAL),
-        ]
         if bcode == "KINE":
             pts = [("OTHER", cp_365, prio)]
-            # Keep 62 total: give NovaCare 3 processes instead if needed, let's check count at end!
+        elif bcode == "SKYL":
+            pts = [("CS", cp_365, prio)]
+        elif bcode == "PURE":
+            pts = [("CS", cp_365, prio)]
+        else:
+            pts = [("CS", cp_365, prio), ("ACC", cp_365, ProcessPriority.NORMAL)]
         b, ps = add_brand_and_procs(bname, bcode, pname, pts)
         all_brands[bcode] = (b, ps)
         for p in ps.values():
             assign(owner_code, p, AssignmentType.PRIMARY)
             if backup_code:
                 assign(backup_code, p, AssignmentType.BACKUP)
+        # Pod lead also provides secondary backup on Veloce so Pod Alpha floaters aren't overloaded
+        if bcode == "VELO":
+            for p in ps.values():
+                assign("E001", p, AssignmentType.BACKUP)
 
     # Pattern B: 10 Single-resource, Sundays & holidays off (MON_SAT_EXCEPT_HOLIDAYS) (20 processes)
     mon_sat_specs = [
@@ -343,20 +357,23 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         for p in ps.values():
             assign(owner_code, p, AssignmentType.PRIMARY)
             assign(backup_code, p, AssignmentType.BACKUP)
+            if bcode == "LOOM":
+                assign("E010", p, AssignmentType.BACKUP)
+            elif bcode == "VELV":
+                assign("E028", p, AssignmentType.BACKUP)
 
-    # Pattern C: 8 Single-resource, DAILY_EXCEPT_HOLIDAYS (16 processes)
-    # Note: E001/E010/E019/E028/E015/E025/E033/E035 cover multiple brands cleanly
+    # Pattern C: 8 Single-resource, DAILY_EXCEPT_HOLIDAYS (with Pod Lead / peer backups so routine offs stay covered)
     daily_ex_specs = [
-        ("Zenith", "ZENI", "Alpha", "E003", "E009", ["CS", "RET"]),
-        ("PulseFit", "PULS", "Alpha", "E001", "E009", ["CS", "NDR"]),
-        ("AuraSkin", "AURA", "Bravo", "E015", "E018", ["CS", "ACC"]),
-        ("FrostBite", "FRST", "Bravo", "E016", "E018", ["CS", "RET"]),
-        ("TerraWear", "TERA", "Charlie", "E024", "E027", ["CS", "RET"]),
-        ("BloomCo", "BLOM", "Charlie", "E025", "E027", ["CS", "ACC"]),
-        ("DriftGoods", "DRFT", "Delta", "E033", "E036", ["CS", "ACC"]),
-        ("PixelMart", "PIXL", "Delta", "E035", "E036", ["CS", "NDR"]),
+        ("Zenith", "ZENI", "Alpha", "E003", "E009", "E001", ["CS", "RET"]),
+        ("PulseFit", "PULS", "Alpha", "E001", "E009", "E007", ["CS", "NDR"]),
+        ("AuraSkin", "AURA", "Bravo", "E015", "E018", "E010", ["CS", "ACC"]),
+        ("FrostBite", "FRST", "Bravo", "E016", "E018", "E010", ["CS", "RET"]),
+        ("TerraWear", "TERA", "Charlie", "E024", "E027", "E019", ["CS", "RET"]),
+        ("BloomCo", "BLOM", "Charlie", "E025", "E027", "E019", ["CS", "ACC"]),
+        ("DriftGoods", "DRFT", "Delta", "E033", "E036", "E028", ["CS", "ACC"]),
+        ("PixelMart", "PIXL", "Delta", "E035", "E036", "E028", ["CS", "NDR"]),
     ]
-    for bname, bcode, pname, owner_code, backup_code, pt_list in daily_ex_specs:
+    for bname, bcode, pname, owner_code, backup_code, lead_backup, pt_list in daily_ex_specs:
         b, ps = add_brand_and_procs(
             bname,
             bcode,
@@ -367,8 +384,9 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         for p in ps.values():
             assign(owner_code, p, AssignmentType.PRIMARY)
             assign(backup_code, p, AssignmentType.BACKUP)
+            assign(lead_backup, p, AssignmentType.BACKUP)
 
-    # Pattern D: 3 Two-employee split-process brands (2 with mixed calendars!) -> 7 processes
+    # Pattern D: 3 Two-employee split-process brands (2 with mixed calendars!) -> 8 processes
     # Brand 25: NorthStar (Mixed: CS=365, ACC=Mon-Sat)
     b, ps = add_brand_and_procs(
         "NorthStar",
@@ -380,8 +398,10 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     assign("E007", ps["CS"], AssignmentType.PRIMARY)
     assign("E008", ps["ACC"], AssignmentType.PRIMARY)
     assign("E009", ps["CS"], AssignmentType.BACKUP)
+    assign("E007", ps["ACC"], AssignmentType.BACKUP)
+    assign("E001", ps["ACC"], AssignmentType.BACKUP)
 
-    # Brand 26: Crestline (Mixed: CS=365, ACC=Mon-Sat, NDR=Mon-Sat)
+    # Brand 26: Crestline (Mixed: CS=365, ACC=Mon-Sat unassigned setup problem, NDR=Mon-Sat joiner Om)
     b, ps = add_brand_and_procs(
         "Crestline",
         "CRST",
@@ -394,11 +414,15 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     )
     all_brands["CRST"] = (b, ps)
     assign("E014", ps["CS"], AssignmentType.PRIMARY)
-    assign("E017", ps["ACC"], AssignmentType.PRIMARY, start=date(2026, 12, 16))  # mid-month joiner Om
-    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 12, 16))
-    assign("E018", ps["CS"], AssignmentType.BACKUP)
+    # Deliberate SETUP problem: Crestline ACC has nobody assigned!
+    assign("E017", ps["NDR"], AssignmentType.PRIMARY, start=date(2026, 12, 16))  # mid-month joiner Om
+    assign("E010", ps["CS"], AssignmentType.BACKUP)  # Pod Lead Arjun backs up Crestline CS
+    assign("E010", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))  # Cover Om's off once joined
+    assign("E018", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
+    assign("E014", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
+    assign("E011", ps["NDR"], AssignmentType.BACKUP, start=date(2026, 12, 16))
 
-    # Brand 27: MapleRun (CS + ACC, daily ex hol)
+    # Brand 27: MapleRun (CS + ACC + RET, daily ex hol)
     b, ps = add_brand_and_procs(
         "MapleRun",
         "MAPL",
@@ -406,13 +430,17 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         [
             ("CS", cp_daily_ex_hol, ProcessPriority.NORMAL),
             ("ACC", cp_daily_ex_hol, ProcessPriority.NORMAL),
+            ("RET", cp_daily_ex_hol, ProcessPriority.NORMAL),
         ],
     )
     all_brands["MAPL"] = (b, ps)
     assign("E020", ps["CS"], AssignmentType.PRIMARY)
     assign("E023", ps["ACC"], AssignmentType.PRIMARY)
+    assign("E026", ps["RET"], AssignmentType.PRIMARY)
     assign("E027", ps["CS"], AssignmentType.BACKUP)
     assign("E027", ps["ACC"], AssignmentType.BACKUP)
+    assign("E027", ps["RET"], AssignmentType.BACKUP)
+    assign("E024", ps["RET"], AssignmentType.BACKUP)
 
     # Pattern E: 1 Three-employee split-process brand -> 3 processes
     # Brand 28: AtlasGoods (CS, ACC, NDR each with dedicated owner)
@@ -431,9 +459,13 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     assign("E031", ps["ACC"], AssignmentType.PRIMARY)
     assign("E035", ps["NDR"], AssignmentType.PRIMARY)
     assign("E036", ps["CS"], AssignmentType.BACKUP)
+    assign("E028", ps["ACC"], AssignmentType.BACKUP)
+    assign("E036", ps["ACC"], AssignmentType.BACKUP)
+    assign("E028", ps["NDR"], AssignmentType.BACKUP)
+    assign("E036", ps["NDR"], AssignmentType.BACKUP)
 
-    # Pattern F: 2 Multiple-employees-on-one-shared-process brands -> 4 processes (total = 62)
-    # Brand 29: ApexGear (CS shared by Rohan & Sana with Monday min 2 & Friday min 2; ACC)
+    # Pattern F: 2 Multiple-employees-on-one-shared-process brands -> 5 processes (total = 62)
+    # Brand 29: ApexGear (CS shared by Rohan & Sana with Monday min 2 & Friday min 2; ACC, RET)
     b, ps = add_brand_and_procs(
         "ApexGear",
         "APEX",
@@ -441,12 +473,20 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
         [
             ("CS", cp_365, ProcessPriority.HIGH),
             ("ACC", cp_mon_sat, ProcessPriority.NORMAL),
+            ("RET", cp_mon_sat, ProcessPriority.NORMAL),
         ],
     )
     all_brands["APEX"] = (b, ps)
     assign("E003", ps["CS"], AssignmentType.PRIMARY)  # Rohan
     assign("E008", ps["CS"], AssignmentType.PRIMARY)  # Sana (prefers Monday [0] off -> conflicts with Mon min 2!)
     assign("E008", ps["ACC"], AssignmentType.PRIMARY)
+    assign("E007", ps["ACC"], AssignmentType.BACKUP)
+    assign("E001", ps["ACC"], AssignmentType.BACKUP)
+    assign("E003", ps["RET"], AssignmentType.PRIMARY)
+    assign("E008", ps["RET"], AssignmentType.BACKUP)
+    assign("E009", ps["RET"], AssignmentType.BACKUP)
+    assign("E001", ps["RET"], AssignmentType.BACKUP)
+    assign("E005", ps["RET"], AssignmentType.BACKUP)
     db.add(CoverageRule(process_id=ps["CS"].id, weekday=0, min_staff=2, note="Monday peak"))
     db.add(CoverageRule(process_id=ps["CS"].id, weekday=4, min_staff=2, note="Friday peak"))
 
@@ -464,6 +504,9 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
     assign("E030", ps["CS"], AssignmentType.PRIMARY)
     assign("E033", ps["CS"], AssignmentType.PRIMARY)
     assign("E032", ps["RET"], AssignmentType.PRIMARY)
+    assign("E034", ps["RET"], AssignmentType.BACKUP)
+    assign("E028", ps["RET"], AssignmentType.BACKUP)
+    assign("E036", ps["RET"], AssignmentType.BACKUP)
     db.add(CoverageRule(process_id=ps["CS"].id, weekday=0, min_staff=2, note="Monday min 2"))
 
     # 8. Comp-off ledger balance for one employee so COMP_OFF leave is backed by balance

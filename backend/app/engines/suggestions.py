@@ -12,6 +12,7 @@ from app.engines.calendar_engine import (
     required,
     week_monday,
 )
+from app.engines.plain_text import format_plain_date
 from app.engines.snapshot import CoverageCellData, EntryData, LeaveData, Snapshot
 from app.engines.validator import (
     IssueResult,
@@ -161,8 +162,8 @@ def generate_suggestions(
             Suggestion(
                 id=f"use_backup_{emp.id}",
                 type="USE_BACKUP",
-                label=f"Use backup {emp.name}",
-                description=f"Assign {emp.name} ({emp.role}) to cover {proc.name} on {target_date.isoformat()}.",
+                label=f"Ask {emp.name} (backup) to cover",
+                description=f"Assign {emp.name} to cover {proc.name} on {format_plain_date(target_date)}.",
                 score=score,
                 new_blockers=nb,
                 new_warnings=nw,
@@ -204,8 +205,8 @@ def generate_suggestions(
                 Suggestion(
                     id=f"swap_off_{emp.id}_{alt_d.isoformat()}",
                     type="SWAP_WEEKLY_OFF",
-                    label=f"Swap {emp.name}'s weekly off to {alt_d.isoformat()}",
-                    description=f"Move {emp.name}'s weekly off from {target_date.isoformat()} to {alt_d.isoformat()}.",
+                    label=f"Move {emp.name}'s weekly off to {format_plain_date(alt_d)}",
+                    description=f"Have {emp.name} work on {format_plain_date(target_date)} and take their off on {format_plain_date(alt_d)} instead.",
                     score=score,
                     new_blockers=nb,
                     new_warnings=nw,
@@ -255,8 +256,8 @@ def generate_suggestions(
             Suggestion(
                 id=f"borrow_pod_{emp.id}",
                 type="BORROW_FROM_POD",
-                label=f"Borrow {emp.name} from pod pool",
-                description=f"Add backup assignment for {emp.name} on {proc.name} for {target_date.isoformat()}.",
+                label=f"Ask {emp.name} from the team to help cover",
+                description=f"Have {emp.name} cover {proc.name} on {format_plain_date(target_date)}.",
                 score=score,
                 new_blockers=nb,
                 new_warnings=nw,
@@ -301,8 +302,8 @@ def generate_suggestions(
             Suggestion(
                 id=f"call_in_{emp.id}",
                 type="CALL_IN_WITH_COMP_OFF",
-                label=f"Call in {emp.name} with comp-off",
-                description=f"Ask {emp.name} to work on weekly off {target_date.isoformat()}; owes 1 comp-off within {callin_days} days.",
+                label=f"Call in {emp.name} (owes 1 comp-off day)",
+                description=f"Ask {emp.name} to work on their weekly off ({format_plain_date(target_date)}); they earn 1 comp-off day within {callin_days} days.",
                 score=score,
                 new_blockers=nb,
                 new_warnings=nw,
@@ -385,8 +386,12 @@ def generate_suggestions(
                 Suggestion(
                     id=f"move_leave_{lv.id}_{ns.isoformat()}",
                     type="MOVE_LEAVE",
-                    label=f"Move {emp.name}'s leave to {ns.isoformat()}..{ne.isoformat()}",
-                    description=f"Closes gap on {target_date.isoformat()} (needs employee agreement).",
+                    label=(
+                        f"Move {emp.name}'s leave to {format_plain_date(ns)}"
+                        if ns == ne
+                        else f"Move {emp.name}'s leave to {format_plain_date(ns)} – {format_plain_date(ne)}"
+                    ),
+                    description=f"Covers {format_plain_date(target_date)} if {emp.name} agrees to move their leave.",
                     score=score,
                     new_blockers=nb,
                     new_warnings=nw,
@@ -402,19 +407,103 @@ def generate_suggestions(
         Suggestion(
             id="accept_risk",
             type="ACCEPT_RISK",
-            label="Accept risk with written reason",
-            description="Acknowledge this gap with a written reason so the roster can be published.",
+            label="Leave as is (give a reason)",
+            description="Keep this gap and write down why it is OK before publishing.",
             score=(999, 0, 0, 0, 0),
             new_blockers=0,
             new_warnings=0,
             issues_closed=0,
-            warning_labels=("Gap remains flagged on published roster",),
+            warning_labels=("Shown as an accepted risk on the published schedule",),
             changes={"action": "ACCEPT_RISK"},
         )
     )
 
     suggestions.sort(key=lambda s: s.score)
     return suggestions
+
+
+def auto_cover_gaps(
+    snapshot: Snapshot,
+    entries: dict[tuple[int, dt.date], EntryData],
+    coverage: list[CoverageCellData],
+) -> tuple[dict[tuple[int, dt.date], EntryData], list[CoverageCellData]]:
+    """Auto-assign eligible working BACKUP/SHARED staff to cover remaining gaps without breaking rules."""
+    sim_entries = dict(entries)
+    sim_cov = list(coverage)
+
+    initial_issues = validate(snapshot, sim_entries, sim_cov)
+    gap_issues = [
+        i
+        for i in initial_issues
+        if i.code in ("COVERAGE_GAP", "UNAVOIDABLE_GAP")
+        and i.process_id is not None
+        and i.date is not None
+    ]
+    gap_issues.sort(
+        key=lambda i: (
+            0 if snapshot.processes[i.process_id].priority == "HIGH" else 1,
+            i.process_id,
+            i.date,
+        )
+    )
+
+    for iss in gap_issues:
+        proc = snapshot.processes.get(iss.process_id)
+        if proc is None or iss.date is None:
+            continue
+        brand = snapshot.brands.get(proc.brand_id)
+        brand_name = brand.name if brand else ""
+        cover_label = f"Covering {brand_name} {proc.process_type_code}".strip()
+
+        req = required(snapshot, proc, iss.date)
+        while compute_supply(snapshot, proc.id, iss.date, sim_entries, sim_cov) < req:
+            issue_dict = {
+                "code": iss.code,
+                "process_id": proc.id,
+                "employee_id": iss.employee_id,
+                "date": iss.date.isoformat(),
+            }
+            sugs = generate_suggestions(issue_dict, snapshot, sim_entries, sim_cov)
+            pick = next(
+                (
+                    s
+                    for s in sugs
+                    if s.type == "USE_BACKUP"
+                    and len(s.changes.get("edits") or []) == 0
+                    and s.new_blockers == 0
+                    and s.new_warnings == 0
+                ),
+                None,
+            )
+            if pick is None:
+                break
+            added = False
+            for cov_item in pick.changes.get("add_coverage", []):
+                emp_id = int(cov_item["employee_id"])
+                pid = int(cov_item["process_id"])
+                d_cov = dt.date.fromisoformat(cov_item["date"])
+                sim_cov.append(CoverageCellData(date=d_cov, employee_id=emp_id, process_id=pid))
+                cur_ent = sim_entries.get((emp_id, d_cov))
+                if cur_ent is not None:
+                    new_note = (
+                        f"{cur_ent.note}; {cover_label}"
+                        if cur_ent.note and cover_label not in cur_ent.note
+                        else (cur_ent.note or cover_label)
+                    )
+                    sim_entries[(emp_id, d_cov)] = EntryData(
+                        employee_id=cur_ent.employee_id,
+                        date=cur_ent.date,
+                        status=cur_ent.status,
+                        locked=cur_ent.locked,
+                        call_in=cur_ent.call_in,
+                        source=cur_ent.source,
+                        note=new_note,
+                    )
+                added = True
+            if not added:
+                break
+
+    return sim_entries, sim_cov
 
 
 def AssignmentData_like(emp_id: int, proc_id: int, start_date: dt.date):

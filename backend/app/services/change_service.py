@@ -196,6 +196,153 @@ def analyze_impact(db: Session, plan: RosterPlan, body: dict[str, Any]) -> dict[
     }
 
 
+def preview_leave_impact(db: Session, leave_id: int) -> dict[str, Any]:
+    """Explain what happens if a leave is approved: uncovered days, affected brands, and best cover suggestions."""
+    from app.engines.plain_text import format_plain_date, format_plain_date_list
+    from app.models.organization import Employee
+
+    lv = db.get(Leave, leave_id)
+    if not lv:
+        raise AppError("LEAVE_NOT_FOUND", f"Leave {leave_id} not found", status_code=404)
+    emp = db.get(Employee, lv.employee_id)
+    emp_name = emp.name if emp else f"Employee {lv.employee_id}"
+    month = lv.start_date.strftime("%Y-%m")
+
+    plans = db.execute(
+        select(RosterPlan)
+        .where(RosterPlan.month == month)
+        .order_by(RosterPlan.version.desc())
+    ).scalars().all()
+    plan = next((p for p in plans if p.status == PlanStatus.DRAFT), plans[0] if plans else None)
+    if plan is None:
+        return {
+            "leave_id": lv.id,
+            "employee_id": lv.employee_id,
+            "employee_name": emp_name,
+            "has_plan": False,
+            "affected_brands": [],
+            "uncovered_days": [],
+            "best_cover_suggestions": [],
+            "summary": f"No schedule built for {month} yet. Approving will block {emp_name} when the schedule is built.",
+        }
+
+    impact = analyze_impact(db, plan, {"type": "leave", "leave_id": lv.id})
+
+    # Build post-leave simulated state to extract best cover suggestions for uncovered days
+    base_snapshot = build_snapshot(db, plan.month, plan_id=plan.id)
+    base_entries, base_coverage = load_plan_entries_and_coverage(db, plan.id)
+    sim_entries = dict(base_entries)
+    sim_coverage = list(base_coverage)
+    month_dates = set(base_snapshot.dates)
+    cur = lv.start_date
+    while cur <= lv.end_date:
+        if cur in month_dates:
+            st = "COMP_OFF" if lv.type.value == "COMP_OFF" else "LEAVE"
+            sim_entries[(lv.employee_id, cur)] = EntryData(lv.employee_id, cur, st)
+            sim_coverage = [
+                c for c in sim_coverage if not (c.employee_id == lv.employee_id and c.date == cur)
+            ]
+        cur += dt.timedelta(days=1)
+
+    sim_snapshot = build_snapshot(
+        db,
+        plan.month,
+        plan_id=plan.id,
+        extra_leaves=[
+            LeaveData(
+                id=lv.id,
+                employee_id=lv.employee_id,
+                start_date=lv.start_date,
+                end_date=lv.end_date,
+                type=lv.type.value,
+                status="APPROVED",
+            )
+        ],
+    )
+
+    uncovered_days: list[dict[str, Any]] = []
+    seen_sug_keys: set[tuple[str, int | None]] = set()
+    best_cover_suggestions: list[dict[str, Any]] = []
+
+    for row in impact["daily_supply_vs_required"]:
+        if row["supply"] >= row["required"]:
+            continue
+        d_obj = dt.date.fromisoformat(row["date"])
+        uncovered_days.append(
+            {
+                "date": row["date"],
+                "date_label": format_plain_date(d_obj),
+                "process_id": row["process_id"],
+                "process": row["process"],
+                "supply": row["supply"],
+                "required": row["required"],
+            }
+        )
+        sugs = generate_suggestions(
+            {
+                "code": "COVERAGE_GAP",
+                "process_id": row["process_id"],
+                "employee_id": lv.employee_id,
+                "date": row["date"],
+            },
+            sim_snapshot,
+            sim_entries,
+            sim_coverage,
+        )
+        for s in sugs:
+            if s.type in ("USE_BACKUP", "BORROW_FROM_POD") and s.new_blockers == 0:
+                emp_cov_id = None
+                if s.changes.get("add_coverage"):
+                    emp_cov_id = int(s.changes["add_coverage"][0]["employee_id"])
+                key = (s.type, emp_cov_id)
+                if key not in seen_sug_keys:
+                    seen_sug_keys.add(key)
+                    cov_emp_name = (
+                        sim_snapshot.employees[emp_cov_id].name
+                        if emp_cov_id and emp_cov_id in sim_snapshot.employees
+                        else None
+                    )
+                    best_cover_suggestions.append(
+                        {
+                            "id": s.id,
+                            "type": s.type,
+                            "label": s.label,
+                            "description": s.description,
+                            "cover_employee_id": emp_cov_id,
+                            "cover_employee_name": cov_emp_name,
+                            "new_blockers": s.new_blockers,
+                        }
+                    )
+
+    uncov_dates = sorted({dt.date.fromisoformat(u["date"]) for u in uncovered_days})
+    brands_text = ", ".join(impact["affected_brands"]) if impact["affected_brands"] else "no client"
+    if uncov_dates:
+        cover_name = (
+            best_cover_suggestions[0]["cover_employee_name"]
+            if best_cover_suggestions and best_cover_suggestions[0]["cover_employee_name"]
+            else None
+        )
+        cover_note = f" Suggested cover: {cover_name}." if cover_name else " No backup cover is available."
+        summary = (
+            f"Approving this leaves {brands_text} with nobody on "
+            f"{format_plain_date_list(uncov_dates)}.{cover_note}"
+        )
+    else:
+        summary = f"Approving this causes no uncovered days for {brands_text}."
+
+    return {
+        "leave_id": lv.id,
+        "plan_id": plan.id,
+        "employee_id": lv.employee_id,
+        "employee_name": emp_name,
+        "has_plan": True,
+        "affected_brands": impact["affected_brands"],
+        "uncovered_days": uncovered_days,
+        "best_cover_suggestions": best_cover_suggestions,
+        "summary": summary,
+    }
+
+
 def recheck_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
     """Re-run full validation on current DB state and update input_hash (Section 8.6)."""
     ensure_editable_month(plan.month)

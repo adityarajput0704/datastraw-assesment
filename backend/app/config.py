@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     database_url: str = Field(default="sqlite:///./roster.db", alias="DATABASE_URL")
     cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:8000",
+        default="http://localhost:5173,http://localhost:8000,",
         alias="CORS_ORIGINS",
     )
     solver_time_limit_seconds: int = Field(default=20, alias="SOLVER_TIME_LIMIT_SECONDS")

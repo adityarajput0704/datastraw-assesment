@@ -7,7 +7,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.engines.calendar_engine import active_assignments_on, blocking_leave_on, is_employed
+from app.engines.plain_text import (
+    PLAIN_CODE_TITLES,
+    classify_issue_kind,
+    format_plain_date,
+    format_plain_date_list,
+)
 from app.engines.snapshot import Snapshot
+from app.engines.suggestions import generate_suggestions
 from app.engines.validator import (
     ExistingIssueState,
     IssueResult,
@@ -36,9 +43,11 @@ def _issue_to_dict(iss: Issue) -> dict[str, Any]:
         "id": iss.id,
         "plan_id": iss.plan_id,
         "code": iss.code,
+        "kind": classify_issue_kind(iss.code, iss.details),
         "severity": iss.severity.value,
         "level": iss.level.value,
         "date": iss.date.isoformat() if iss.date else None,
+        "date_label": format_plain_date(iss.date) if iss.date else None,
         "employee_id": iss.employee_id,
         "brand_id": iss.brand_id,
         "process_id": iss.process_id,
@@ -395,10 +404,13 @@ def acknowledge_issue(
     issue = db.get(Issue, issue_id)
     if not issue:
         raise AppError("ISSUE_NOT_FOUND", f"Issue {issue_id} not found", status_code=404)
+    plan = db.get(RosterPlan, issue.plan_id)
+    if plan:
+        ensure_editable_month(plan.month)
     if issue.severity == IssueSeverity.BLOCKER and not (reason and reason.strip()):
         raise AppError(
             "REASON_REQUIRED",
-            "A written reason is required to accept a BLOCKER issue",
+            "Please write why it is OK to leave this problem as is.",
             status_code=400,
         )
     issue.state = IssueState.ACKNOWLEDGED
@@ -414,3 +426,294 @@ def acknowledge_issue(
     db.commit()
     db.refresh(issue)
     return _issue_to_dict(issue)
+
+
+def acknowledge_issue_group(
+    db: Session,
+    plan: RosterPlan,
+    issue_ids: list[int],
+    reason: str | None,
+    actor: str,
+) -> dict[str, Any]:
+    """Acknowledge all issues in a grouped card with a single written reason."""
+    require_approval_role(actor)
+    ensure_editable_month(plan.month)
+    issues = db.execute(
+        select(Issue).where(Issue.plan_id == plan.id, Issue.id.in_(issue_ids))
+    ).scalars().all()
+    if not issues:
+        raise AppError("ISSUE_NOT_FOUND", "No matching issues found", status_code=404)
+    has_blocker = any(i.severity == IssueSeverity.BLOCKER for i in issues)
+    if has_blocker and not (reason and reason.strip()):
+        raise AppError(
+            "REASON_REQUIRED",
+            "Please write why it is OK to leave this problem as is.",
+            status_code=400,
+        )
+    clean_reason = reason.strip() if reason else "Seen"
+    for iss in issues:
+        iss.state = IssueState.ACKNOWLEDGED
+        iss.ack_reason = clean_reason
+        iss.ack_by = actor
+    write_audit(
+        db,
+        actor,
+        "issue_group.acknowledge",
+        {"issue_ids": [i.id for i in issues], "reason": clean_reason},
+        plan_id=plan.id,
+    )
+    db.commit()
+    return {"acknowledged_count": len(issues), "reason": clean_reason}
+
+
+def _build_group_copy(
+    items: list[Issue],
+    brand_name: str | None,
+    proc_name: str | None,
+    emp_name: str | None,
+) -> tuple[str, str]:
+    rep = items[0]
+    cause = (rep.details or {}).get("cause", rep.code)
+    dates = sorted({i.date for i in items if i.date is not None})
+    dates_text = format_plain_date_list(dates)
+    day_word = "1 day" if len(dates) == 1 else f"{len(dates)} days"
+    subject = proc_name or brand_name or emp_name or "This schedule"
+
+    if rep.code == "PROCESS_UNSTAFFED":
+        if cause == "EMPLOYEE_LEFT":
+            who = (rep.details or {}).get("employee_name") or emp_name or "the assigned person"
+            left_iso = (rep.details or {}).get("left_on")
+            left_lbl = format_plain_date(dt.date.fromisoformat(left_iso)) if left_iso else "recently"
+            title = f"{subject} has nobody working on {day_word}"
+            explanation = f"{who}'s last working day was {left_lbl}, so nobody is assigned on {dates_text}."
+        elif cause == "EMPLOYEE_NOT_STARTED":
+            who = (rep.details or {}).get("employee_name") or emp_name or "the new hire"
+            start_iso = (rep.details or {}).get("starts_on")
+            start_lbl = format_plain_date(dt.date.fromisoformat(start_iso)) if start_iso else "later"
+            title = f"{subject} has nobody working on {day_word}"
+            explanation = f"{who} does not start until {start_lbl}, leaving {dates_text} uncovered."
+        else:
+            title = f"{subject} has nobody assigned ({day_word})"
+            explanation = f"Nobody is assigned to {subject} on {dates_text}. Assign someone in Team & Rules."
+        return title, explanation
+
+    if rep.code in ("COVERAGE_GAP", "UNAVOIDABLE_GAP"):
+        who = (rep.details or {}).get("employee_name") or emp_name or "The assigned person"
+        needed = (rep.details or {}).get("needed", 1)
+        working = (rep.details or {}).get("working", 0)
+        if working == 0:
+            title = f"{subject} has nobody working on {day_word}"
+        else:
+            title = f"{subject} is short {needed - working} person on {day_word}"
+
+        if cause == "LEAVE_BLOCKS":
+            explanation = f"{who} is on approved leave on {dates_text}."
+        elif cause == "WEEKLY_OFF":
+            explanation = f"{who} is on weekly off on {dates_text}."
+        else:
+            explanation = f"{who} is off on {dates_text}."
+        return title, explanation
+
+    if rep.code == "PROCESS_UNDERSTAFFED":
+        needed = (rep.details or {}).get("needed", 2)
+        assigned = (rep.details or {}).get("assigned", 1)
+        title = f"{subject} needs {needed} people but only {assigned} assigned"
+        explanation = f"Assign at least {needed - assigned} more person(s) to {subject} in Team & Rules (affects {dates_text})."
+        return title, explanation
+
+    if rep.code == "EMPLOYEE_UNASSIGNED":
+        title = f"{emp_name or 'An employee'} has no client work assigned"
+        explanation = f"{emp_name or 'This person'} has no active client assignment this month. Assign them in Team & Rules."
+        return title, explanation
+
+    if rep.code == "WEEKLY_OFF_MISSING":
+        title = f"{emp_name or 'Employee'} is missing a weekly off"
+        explanation = f"{emp_name or 'This person'} needs a weekly rest day in the week of {dates_text}."
+        return title, explanation
+
+    if rep.code == "MAX_CONSECUTIVE_EXCEEDED":
+        title = f"{emp_name or 'Employee'} works too many days in a row ({day_word})"
+        explanation = f"{emp_name or 'This person'} goes over the consecutive working-day limit on {dates_text}."
+        return title, explanation
+
+    if rep.code == "WORK_ON_CLOSED_DAY":
+        title = f"{emp_name or 'Employee'} is scheduled on a closed day ({day_word})"
+        explanation = f"{emp_name or 'This person'} is marked Working when their client work is closed on {dates_text}."
+        return title, explanation
+
+    if rep.code == "STALE_PLAN":
+        title = "Team or leave data changed since this draft was built"
+        explanation = "Click Check again so the schedule reflects your latest leaves and rules."
+        return title, explanation
+
+    plain_t = PLAIN_CODE_TITLES.get(rep.code, rep.code.replace("_", " ").lower().capitalize())
+    title = f"{subject}: {plain_t}" + (f" ({day_word})" if dates else "")
+    return title, rep.message
+
+
+def list_grouped_issues(
+    db: Session,
+    plan: RosterPlan,
+    kind: str | None = None,
+    state: IssueState | None = None,
+    brand_id: int | None = None,
+    pod_id: int | None = None,
+    include_info: bool = False,
+) -> dict[str, Any]:
+    """Group issues by (brand/process, cause) with plain-English titles and ranked fixes."""
+    stmt = select(Issue).where(Issue.plan_id == plan.id)
+    if state is not None:
+        stmt = stmt.where(Issue.state == state)
+    if brand_id is not None:
+        stmt = stmt.where(Issue.brand_id == brand_id)
+    if not include_info:
+        stmt = stmt.where(Issue.severity.in_([IssueSeverity.BLOCKER, IssueSeverity.WARNING]))
+
+    all_issues = db.execute(stmt).scalars().all()
+    emps = {e.id: e for e in db.execute(select(Employee)).scalars()}
+    brands = {b.id: b for b in db.execute(select(Brand)).scalars()}
+    procs = {p.id: p for p in db.execute(select(Process)).scalars()}
+
+    snapshot = build_snapshot(db, plan.month, plan_id=plan.id)
+    entries, coverage = load_plan_entries_and_coverage(db, plan.id)
+
+    # Count setup vs schedule across all active (state-filtered) issues before kind filter
+    groups_map: dict[tuple, list[Issue]] = {}
+    for iss in all_issues:
+        emp = emps.get(iss.employee_id) if iss.employee_id else None
+        brand = brands.get(iss.brand_id) if iss.brand_id else None
+        resolved_pod = emp.pod_id if emp else (brand.pod_id if brand else None)
+        if pod_id is not None and resolved_pod != pod_id:
+            continue
+
+        iss_kind = classify_issue_kind(iss.code, iss.details)
+        cause = (iss.details or {}).get("cause", iss.code)
+        emp_key = iss.employee_id if iss.process_id is None else (
+            iss.employee_id if cause in ("EMPLOYEE_LEFT", "EMPLOYEE_NOT_STARTED", "LEAVE_BLOCKS") else None
+        )
+        gkey = (iss_kind, iss.code, cause, iss.brand_id, iss.process_id, emp_key)
+        groups_map.setdefault(gkey, []).append(iss)
+
+    setup_count = 0
+    schedule_count = 0
+    grouped: list[dict[str, Any]] = []
+
+    sev_rank = {"BLOCKER": 0, "WARNING": 1, "INFO": 2}
+    for gkey, items in groups_map.items():
+        items.sort(key=lambda i: (i.date or dt.date.max, i.id))
+        iss_kind = gkey[0]
+        if iss_kind == "SETUP":
+            setup_count += 1
+        else:
+            schedule_count += 1
+        if kind is not None and iss_kind != kind.upper():
+            continue
+
+        rep = items[0]
+        brand = brands.get(rep.brand_id) if rep.brand_id else None
+        proc = procs.get(rep.process_id) if rep.process_id else None
+        emp = emps.get(rep.employee_id) if rep.employee_id else None
+        brand_name = brand.name if brand else None
+        proc_name = proc.name if proc else None
+        emp_name = emp.name if emp else (rep.details or {}).get("employee_name")
+
+        title, explanation = _build_group_copy(items, brand_name, proc_name, emp_name)
+        dates = sorted({i.date for i in items if i.date is not None})
+
+        # Setup target vs Schedule ranked suggestions
+        recommended_fix = None
+        other_fixes: list[dict[str, Any]] = []
+        setup_target_tab = None
+        setup_action_label = None
+
+        if iss_kind == "SETUP":
+            setup_target_tab = "Assignments"
+            if rep.code == "PROCESS_UNSTAFFED":
+                setup_action_label = f"Assign someone to {proc_name or 'this work'}"
+            elif rep.code == "PROCESS_UNDERSTAFFED":
+                setup_action_label = f"Assign more staff to {proc_name or 'this work'}"
+            elif rep.code == "EMPLOYEE_UNASSIGNED":
+                setup_action_label = f"Assign {emp_name or 'employee'} to a client"
+            else:
+                setup_action_label = "Update shift times in Team & Rules"
+        elif rep.state == IssueState.OPEN and rep.process_id is not None and rep.date is not None:
+            rep_dict = {
+                "id": rep.id,
+                "code": rep.code,
+                "process_id": rep.process_id,
+                "employee_id": rep.employee_id,
+                "date": rep.date.isoformat(),
+            }
+            sugs = [
+                s
+                for s in generate_suggestions(rep_dict, snapshot, entries, coverage)
+                if s.type != "ACCEPT_RISK"
+            ]
+            formatted_sugs = []
+            for s in sugs:
+                warn_text = f" ({', '.join(s.warning_labels)})" if s.warning_labels else ""
+                formatted_sugs.append(
+                    {
+                        "id": s.id,
+                        "issue_id": rep.id,
+                        "type": s.type,
+                        "label": s.label,
+                        "preview": f"{s.description}{warn_text}",
+                        "new_blockers": s.new_blockers,
+                        "new_warnings": s.new_warnings,
+                    }
+                )
+            if formatted_sugs:
+                recommended_fix = formatted_sugs[0]
+                other_fixes = formatted_sugs[1:]
+
+        highlight_cells = []
+        for it in items:
+            if it.date is not None and it.employee_id is not None:
+                highlight_cells.append({"employee_id": it.employee_id, "date": it.date.isoformat()})
+
+        grouped.append(
+            {
+                "group_id": f"{gkey[1]}:{gkey[2]}:{gkey[4] or 0}:{gkey[5] or 0}",
+                "kind": iss_kind,
+                "severity": rep.severity.value,
+                "code": rep.code,
+                "cause": (rep.details or {}).get("cause", rep.code),
+                "state": rep.state.value,
+                "brand_id": rep.brand_id,
+                "brand_name": brand_name,
+                "process_id": rep.process_id,
+                "process_name": proc_name,
+                "employee_id": rep.employee_id,
+                "employee_name": emp_name,
+                "title": title,
+                "explanation": explanation,
+                "dates": [d.isoformat() for d in dates],
+                "date_labels": [format_plain_date(d) for d in dates],
+                "day_count": len(dates) if dates else 1,
+                "issue_ids": [i.id for i in items],
+                "highlight_cells": highlight_cells,
+                "recommended_fix": recommended_fix,
+                "other_fixes": other_fixes,
+                "setup_target_tab": setup_target_tab,
+                "setup_action_label": setup_action_label,
+                "ack_reason": rep.ack_reason,
+                "ack_by": rep.ack_by,
+            }
+        )
+
+    grouped.sort(
+        key=lambda g: (
+            0 if g["kind"] == "SETUP" else 1,
+            sev_rank.get(g["severity"], 9),
+            g["dates"][0] if g["dates"] else "9999-99-99",
+        )
+    )
+
+    return {
+        "plan_id": plan.id,
+        "setup_count": setup_count,
+        "schedule_count": schedule_count,
+        "total_groups": len(grouped),
+        "groups": grouped,
+    }
