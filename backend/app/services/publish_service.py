@@ -86,6 +86,25 @@ def publish_plan(db: Session, plan: RosterPlan, actor: str) -> dict[str, Any]:
             }
         )
 
+    setup_proc_ids = {
+        i.process_id
+        for i in db.execute(
+            select(Issue).where(
+                Issue.plan_id == plan.id,
+                Issue.state == IssueState.OPEN,
+                Issue.code.in_(("PROCESS_UNSTAFFED", "PROCESS_UNDERSTAFFED")),
+            )
+        ).scalars().all()
+        if i.process_id is not None
+    }
+    if setup_proc_ids:
+        failed_checks.append(
+            {
+                "check": "NO_PENDING_SETUP_PROPOSALS",
+                "message": f"{len(setup_proc_ids)} setup decision(s) waiting for approval.",
+            }
+        )
+
     if failed_checks:
         db.commit()  # persist fresh validation results even if publish is blocked
         raise AppError(

@@ -187,7 +187,7 @@ def get_inbox(db: Session, month: str, ctx: ActorContext) -> dict[str, Any]:
                 select(Issue).where(
                     Issue.plan_id == plan.id,
                     Issue.state == IssueState.OPEN,
-                    Issue.code.in_(("UNSTAFFED_PROCESS", "PROCESS_UNDERSTAFFED")),
+                    Issue.code.in_(("PROCESS_UNSTAFFED", "PROCESS_UNDERSTAFFED")),
                 )
             ).scalars().all()
             seen_procs: set[int] = set()

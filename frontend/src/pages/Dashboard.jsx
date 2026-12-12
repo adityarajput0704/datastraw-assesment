@@ -245,6 +245,8 @@ export default function Dashboard() {
   };
 
   const uncoveredDays = summary?.unaccepted_uncovered_client_days ?? 0;
+  const setupProposals = summary?.setup_proposals_count ?? 0;
+  const qualityStatus = summary?.plan_quality_status;
   const isReadyToPublish = summary ? Boolean(summary.ready_to_publish) : totalWaiting === 0;
   const canPublish = isOpsManager && Boolean(plan) && plan.status !== 'PUBLISHED' && isReadyToPublish && totalWaiting === 0;
   const publishTooltip = !isOpsManager
@@ -253,9 +255,11 @@ export default function Dashboard() {
       ? 'Build a draft first.'
       : uncoveredDays > 0
         ? `Cannot publish yet: ${uncoveredDays} uncovered client-days remain`
-        : totalWaiting > 0
-          ? `Cannot publish yet: ${totalWaiting} decisions waiting`
-          : 'Make this schedule official';
+        : setupProposals > 0
+          ? `Cannot publish yet: ${setupProposals} setup decisions waiting`
+          : totalWaiting > 0
+            ? `Cannot publish yet: ${totalWaiting} decisions waiting`
+            : 'Make this schedule official';
 
   return (
     <div className="space-y-6">
@@ -327,9 +331,11 @@ export default function Dashboard() {
             ? `No draft exists for ${monthLabel} yet.`
             : uncoveredDays > 0
               ? `${uncoveredDays} uncovered client-day${uncoveredDays === 1 ? '' : 's'} stop ${monthLabel} from being published.`
-              : totalWaiting === 0 && isReadyToPublish
-                ? `Everything is covered for ${monthLabel}. Ready to publish.`
-                : `${totalWaiting} decision${totalWaiting === 1 ? '' : 's'} waiting before ${monthLabel} can be published.`}
+              : setupProposals > 0
+                ? `Conditional: 0 uncovered client-days, ${setupProposals} setup decision${setupProposals === 1 ? '' : 's'} waiting.`
+                : totalWaiting === 0 && isReadyToPublish
+                  ? `Everything is covered for ${monthLabel}. Ready to publish.`
+                  : `${totalWaiting} decision${totalWaiting === 1 ? '' : 's'} waiting before ${monthLabel} can be published.`}
         </div>
         <div className="mt-1 text-xs opacity-90">
           {summary

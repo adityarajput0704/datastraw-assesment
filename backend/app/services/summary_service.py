@@ -63,13 +63,30 @@ def compute_plan_summary(db: Session, plan: RosterPlan) -> dict[str, Any]:
     setup_count = int(grouped.get("setup_count", 0))
     schedule_count = int(grouped.get("schedule_count", 0))
 
+    # Count distinct unstaffed processes (setup proposals needed)
+    unstaffed_proc_ids = {
+        i.process_id
+        for i in issues
+        if i.state == IssueState.OPEN
+        and i.code in ("PROCESS_UNSTAFFED", "PROCESS_UNDERSTAFFED")
+        and i.process_id is not None
+    }
+    setup_proposals_count = len(unstaffed_proc_ids)
+
     current_hash = compute_input_hash(db, plan.month)
     is_stale = plan.input_hash != current_hash
+
+    if unaccepted_uncovered > 0 or len(open_blockers) > 0:
+        plan_quality_status = "NEEDS_CAPACITY"
+    elif setup_proposals_count > 0:
+        plan_quality_status = "CONDITIONAL"
+    else:
+        plan_quality_status = "COMPLETE"
+
     ready_to_publish = (
         plan.status in (PlanStatus.DRAFT, PlanStatus.REVIEW, PlanStatus.READY)
         and not is_stale
-        and len(open_blockers) == 0
-        and unaccepted_uncovered == 0
+        and plan_quality_status == "COMPLETE"
     )
 
     return {
@@ -77,6 +94,7 @@ def compute_plan_summary(db: Session, plan: RosterPlan) -> dict[str, Any]:
         "month": plan.month,
         "version": plan.version,
         "status": plan.status.value,
+        "plan_quality_status": plan_quality_status,
         "is_stale": is_stale,
         "required_client_days": required_client_days,
         "covered_client_days": covered_client_days,
@@ -85,6 +103,7 @@ def compute_plan_summary(db: Session, plan: RosterPlan) -> dict[str, Any]:
         "coverage_pct": coverage_pct,
         "problem_employee_days": problem_emp_days,
         "setup_problems_count": setup_count,
+        "setup_proposals_count": setup_proposals_count,
         "schedule_problems_count": schedule_count,
         "open_blocker_count": len(open_blockers),
         "ready_to_publish": ready_to_publish,
