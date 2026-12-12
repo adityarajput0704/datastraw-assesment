@@ -179,22 +179,10 @@ def compute_supply(
     entries: dict[tuple[int, dt.date], EntryData],
     coverage: list[CoverageCellData],
 ) -> int:
-    """Compute actual working supply for (process_id, target_date) per Section 8.3."""
-    covered_by_backup = {
-        c.employee_id
-        for c in coverage
-        if c.process_id == process_id and c.date == target_date
-    }
-    working_employees: set[int] = set()
-    for asgn in _active_assignments_for_process(snapshot, process_id, target_date):
-        entry = entries.get((asgn.employee_id, target_date))
-        if entry is None or entry.status != "WORK":
-            continue
-        if asgn.type == "PRIMARY":
-            working_employees.add(asgn.employee_id)
-        elif asgn.type in ("SHARED", "BACKUP") and asgn.employee_id in covered_by_backup:
-            working_employees.add(asgn.employee_id)
-    return len(working_employees)
+    """Compute actual working supply for (process_id, target_date) using the single coverage module."""
+    from app.engines.coverage import supply as coverage_supply
+
+    return coverage_supply(snapshot, process_id, target_date, entries, coverage)
 
 
 def validate(
