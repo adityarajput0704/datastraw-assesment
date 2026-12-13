@@ -40,9 +40,9 @@ def test_seed_on_startup_and_static_spa_serving(tmp_path, monkeypatch):
             assert db.execute(select(func.count(Pod.id))).scalar_one() == 4
             assert db.execute(select(func.count(Employee.id))).scalar_one() == 38
             dash = c.get("/api/v1/dashboard?month=2026-12").json()
-            assert dash["active_plan"]["month"] == "2026-12"
+            assert dash["active_plan"] is None
             nov = c.get("/api/v1/plans?month=2026-11").json()
-            assert len(nov) == 1 and nov[0]["status"] == "PUBLISHED"
+            assert nov == []
     finally:
         get_settings.cache_clear()
         eng.dispose()

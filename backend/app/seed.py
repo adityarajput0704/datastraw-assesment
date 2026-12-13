@@ -581,7 +581,7 @@ def seed_database(db: Session, with_initial_rosters: bool = False) -> dict[str, 
 def seed_if_empty() -> dict[str, int] | None:
     Base.metadata.create_all(bind=engine)
     with session_scope() as db:
-        return seed_database(db, with_initial_rosters=True)
+        return seed_database(db, with_initial_rosters=False)
 
 
 if __name__ == "__main__":
