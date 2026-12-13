@@ -9,11 +9,187 @@ A plain-language workforce roster management system for building, reviewing, fix
 
 ## Approach Note
 
-The system separates what a client needs (operating calendar and minimum daily staffing per work type) from what an employee does (a daily working or off entry), and builds schedules using a **two-stage OR-Tools CP-SAT solver**:
-- **Stage 1** minimizes uncovered client-days and rest violations (`weekly_offs_cancelled = 0`, `max_consecutive_days <= 6`) to `OPTIMAL`, planning weekly offs jointly with client-level floater relief (`cover[f, c, d]` covering all open work types of a client on a day).
-- **Stage 2** freezes Stage 1's optimal uncovered count and optimizes preferences, fairness, and fewer floater switches.
 
-A single pure coverage module ([coverage.py](backend/app/engines/coverage.py)) powers the solver, `ValidationEngine`, `GET /plans/{id}/summary`, and `python -m app.report`. Plans are classified as `COMPLETE`, `CONDITIONAL` (waiting on setup approvals such as unassigned work types or leavers), or `NEEDS_CAPACITY`, and publishing is gated on the server until every blocker and setup proposal is resolved or accepted with a written reason.
+
+# Smart Roster – Project Overview
+
+## 1. The Problem
+
+A company supports 30 client brands with 36 employees across 4 pods.
+
+Most brands have only one person handling all their work, and each brand follows its own operating calendar.
+
+This creates a problem: if that person takes a weekly off, the client may have nobody available to handle their work.
+
+The goal is to build a roster that ensures **every client has the required coverage on every operating day**, without cancelling weekly offs or overworking employees.
+
+## 2. How I Modelled It
+
+I separated client requirements from employee availability.
+
+- **Brand:** Represents a client.
+- **Process:** Represents a type of work, such as Customer Support or NDR.
+- **Operating Calendar:** Defines which days a process operates.
+- **Minimum Staff:** Defines how many employees are needed for each process on each day.
+- **Employee:** Belongs to a pod.
+- **Assignment:** Connects employees to processes as main, shared or backup resources.
+
+This separates demand (what clients need) from supply (which employees are available).
+
+As a result, new brands, calendars and staffing rules can be added through data instead of changing the code.
+
+## 3. How a Roster Is Built
+
+The roster generation process has five main steps.
+
+### Step 1: Preflight Checks
+
+Before generating a roster, the system checks for setup problems.
+
+For example:
+- A process has no assigned employee.
+- A required staffing rule is missing.
+- An assignment is incomplete.
+
+These problems are identified before the solver starts.
+
+### Step 2: Stage 1 – Coverage Solver
+
+The system uses Google OR-Tools CP-SAT to decide who works on each day.
+
+It plans weekly offs and floater coverage together so that clients remain covered when their assigned employees are off.
+
+A floater can cover all the processes of one client within a day.
+
+### Step 3: Stage 2 – Optimisation
+
+Once the coverage requirements are satisfied, the second stage improves the roster.
+
+It focuses on:
+- Employee preferences.
+- Fair distribution of work.
+- Reducing unnecessary floater switches.
+
+The coverage decisions from Stage 1 are frozen, so Stage 2 cannot break them.
+
+### Step 4: Independent Validation
+
+After generating the roster, an independent validator checks it again.
+
+It recalculates coverage from scratch using a shared coverage module.
+
+The system does not blindly trust the solver's output.
+
+### Step 5: Plan Status
+
+Based on the results, the roster receives one of three statuses:
+
+- **Complete:** All required coverage rules are satisfied.
+- **Conditional:** The plan is waiting for setup approvals.
+- **Needs Capacity:** Available employees are not enough, and the system reports the additional staffing required.
+
+## 4. Rules and Priorities
+
+The system follows a clear priority order:
+
+1. Fixed facts, such as approved leave and closed days.
+2. Rest rules, including weekly offs and a maximum of 6 consecutive working days.
+3. Client coverage requirements.
+4. Employee preferences and fairness.
+
+Weekly offs are never cancelled to solve a staffing shortage.
+
+If there are not enough employees, the system reports the capacity gap and suggests additional staffing instead of overworking people.
+
+## 5. How the Manager Uses the System
+
+The manager gets a focused list of decisions that need attention.
+
+These include:
+- Setup approvals.
+- Leave requests.
+- Coverage risks.
+- Staffing proposals.
+
+Each decision includes a recommended action.
+
+Other features include:
+
+- **Leave Impact:** Shows how a leave request affects coverage before approval.
+- **Manual Edits:** Locks a roster cell so that automatic changes do not overwrite it.
+- **Publish Validation:** The server checks the roster before publishing and blocks publishing while decisions are pending.
+- **Stale Plan Detection:** Changes to setup data, leaves or holidays mark existing plans as stale.
+- **Roster Versioning:** A published roster is never edited directly. Any changes create a revised draft.
+
+## 6. Technical Architecture
+
+### Backend
+- Python
+- FastAPI
+- SQLAlchemy
+- Alembic
+- Google OR-Tools CP-SAT
+
+Roster generation runs as a background job. The frontend polls the backend to check its progress and retrieve the result.
+
+### Frontend
+- React
+- JavaScript
+
+All pages use the same summary numbers to maintain consistency across the application.
+
+### Roles and Permissions
+
+The system supports three roles:
+
+- Team Member
+- Pod Lead
+- Operations Manager
+
+Permissions are enforced on the backend. The frontend also displays unavailable actions as disabled buttons.
+
+The current implementation uses a demo role switcher rather than a real authentication system.
+
+### Deployment
+- One Docker image serves both the API and the built frontend.
+- SQLite is used by default.
+- PostgreSQL can be enabled through an environment variable.
+
+## 7. How I Tested It
+
+I used multiple approaches to verify the system.
+
+### Solver Testing
+
+On the demo dataset, 15 roster generation runs were performed across 3 months and 5 random seeds.
+
+All runs achieved:
+- Full client coverage.
+- No cancelled weekly offs.
+- No working streak longer than 6 days.
+
+### Random Dataset Testing
+
+I tested 200 randomly generated datasets to check whether the solver and independent validator agreed on coverage.
+
+### Automated Tests
+
+Tests cover:
+- Role-based permissions.
+- Publishing restrictions.
+- Setup approval workflows.
+- Roster generation and validation.
+
+## 8. Known Limitations
+
+The system has a few limitations:
+
+1. **Limited Floater Capacity:** Floaters have little spare capacity during busy weeks. Multiple leaves in the same week can still create coverage gaps, which the system reports.
+2. **Demo Authentication:** Roles currently use a demo switcher instead of a real login system.
+3. **SQLite Persistence:** SQLite data resets on redeployment in the current hosting setup.
+4. **Hosting Performance:** Free hosting can have cold starts and slower roster generation.
+
+
 
 ---
 
