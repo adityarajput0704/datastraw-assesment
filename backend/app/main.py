@@ -1,5 +1,7 @@
 import json
 import logging
+import os
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,10 +12,57 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
+from app.db import SessionLocal
 from app.errors import AppError
+from app.models.enums import JobStatus, PlanStatus
+from app.models.roster import RosterPlan, SolverJob
+
+
+def _next_month(month: str) -> str:
+    year, month_number = map(int, month.split("-"))
+    if month_number == 12:
+        return f"{year + 1:04d}-01"
+    return f"{year:04d}-{month_number + 1:02d}"
+
+
+def _start_next_month_generation() -> None:
+    from app.services.month_guard import current_month
+    from app.services.plan_service import enqueue_generation_job, execute_generation_job
+
+    target_month = _next_month(current_month())
+    with SessionLocal() as db:
+        existing_plan = db.execute(
+            select(RosterPlan).where(
+                RosterPlan.month == target_month,
+                RosterPlan.status != PlanStatus.ARCHIVED,
+            )
+        ).scalars().first()
+        if existing_plan is not None:
+            return
+
+        job = db.execute(
+            select(SolverJob)
+            .where(
+                SolverJob.month == target_month,
+                SolverJob.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+            )
+            .order_by(SolverJob.id.desc())
+        ).scalars().first()
+        if job is None:
+            job = enqueue_generation_job(db, target_month, None, {}, "SYSTEM")
+        job_id = job.id
+        bind = db.get_bind()
+
+    threading.Thread(
+        target=execute_generation_job,
+        args=(job_id, bind),
+        name=f"startup-roster-{target_month}",
+        daemon=True,
+    ).start()
 
 
 class JsonFormatter(logging.Formatter):
@@ -50,8 +99,10 @@ async def lifespan(_app: FastAPI):
             from app.seed import seed_if_empty
 
             seed_if_empty()
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                _start_next_month_generation()
         except Exception:
-            logging.getLogger(__name__).exception("Startup seeding skipped or failed")
+            logging.getLogger(__name__).exception("Startup seeding or plan preparation failed")
     from app.services.scheduler import shutdown_scheduler, start_scheduler
 
     start_scheduler()
@@ -70,7 +121,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
-        allow_credentials=True,
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )

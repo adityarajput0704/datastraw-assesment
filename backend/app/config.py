@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     database_url: str = Field(default="sqlite:///./roster.db", alias="DATABASE_URL")
     cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:8000,",
+        default="*",
         alias="CORS_ORIGINS",
     )
     solver_time_limit_seconds: int = Field(default=20, alias="SOLVER_TIME_LIMIT_SECONDS")
@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     seed_on_startup: bool = Field(default=False, alias="SEED_ON_STARTUP")
     static_dir: str = Field(default="/app/static", alias="STATIC_DIR")
+    timezone: str = Field(default="Asia/Kolkata", alias="TZ")
+    port: int = Field(default=8000, alias="PORT")
 
     model_config = SettingsConfigDict(
         env_file=".env",

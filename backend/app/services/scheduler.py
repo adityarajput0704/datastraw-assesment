@@ -12,6 +12,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.models.enums import LeaveStatus, PlanStatus
 from app.models.roster import RosterPlan
@@ -22,7 +23,7 @@ from app.services.input_hash import compute_input_hash
 from app.services.month_guard import current_month, is_past_month
 
 logger = logging.getLogger(__name__)
-IST = ZoneInfo("Asia/Kolkata")
+IST = ZoneInfo(get_settings().timezone)
 _scheduler: BackgroundScheduler | None = None
 
 

@@ -8,7 +8,7 @@ export default function MonthPicker({ value, onChange, label = 'Month' }) {
   const tag = past ? 'Past · Read-only' : value === cur ? 'Current Month' : 'Future · Editable';
 
   return (
-    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#A5A79B] bg-white px-2 py-1 shadow-sm">
+    <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-[#A5A79B] bg-white px-2 py-1 shadow-sm">
       <span className="text-xs font-semibold text-[#590907] px-1">{label}</span>
       <button
         type="button"

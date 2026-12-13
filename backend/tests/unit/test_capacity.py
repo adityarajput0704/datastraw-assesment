@@ -10,7 +10,7 @@ def test_staffing_check_computes_weekly_relief_and_shortfall(db_session):
     snap_dec = build_snapshot(db_session, "2026-12")
     res_dec = compute_staffing_check(snap_dec)
     assert res_dec["single_person_clients"] == 13
-    assert res_dec["active_floaters"] == 4
+    assert res_dec["active_floaters"] == 6
     assert len(res_dec["weeks"]) >= 4
 
     snap_jan = build_snapshot(db_session, "2027-01")

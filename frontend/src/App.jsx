@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useEmployees, usePods } from './api/masterHooks.js';
-import { useMarkNotificationsRead, useNotifications } from './api/planHooks.js';
+import { useMarkNotificationsRead, useNotifications, useStartupStatus } from './api/planHooks.js';
 import HowItWorksModal from './components/common/HowItWorksModal.jsx';
 import ToastContainer from './components/common/Toast.jsx';
 import Audit from './pages/Audit.jsx';
@@ -75,13 +75,35 @@ function AppShell() {
   const { state, dispatch } = useRosterContext();
   const [openHowItWorks, setOpenHowItWorks] = useState(false);
   const [openNotifs, setOpenNotifs] = useState(false);
+  const monthInitialized = useRef(false);
 
+  const startupQuery = useStartupStatus();
+  const startup = startupQuery.data;
   const { data: pods = [] } = usePods();
   const { data: employees = [] } = useEmployees();
   const { data: notifData } = useNotifications();
   const markReadMut = useMarkNotificationsRead();
   const notifs = notifData?.items || [];
   const unreadCount = notifData?.unread_count || 0;
+
+  useEffect(() => {
+    if (startup?.status === 'ready' && startup.month && !monthInitialized.current) {
+      monthInitialized.current = true;
+      if (state.month !== startup.month) {
+        dispatch({ type: 'SET_MONTH', month: startup.month });
+      }
+    }
+  }, [dispatch, startup, state.month]);
+
+  if (startupQuery.isLoading || startup?.status === 'preparing') {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#F8F5F0] px-4 text-[#2A1A19]">
+        <p role="status" className="text-lg font-semibold text-[#590907]">
+          Preparing your roster...
+        </p>
+      </main>
+    );
+  }
 
   const navItems = ALL_NAV_ITEMS.filter((item) => item.roles.includes(state.role));
 
@@ -117,9 +139,9 @@ function AppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F5F0] text-[#2A1A19]">
-      <header className="bg-[#590907] text-[#E8D2B5] shadow-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-5">
+      <header className="app-header bg-[#590907] text-[#E8D2B5] shadow-md">
+        <div className="app-header-inner mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="app-header-navigation flex flex-wrap items-center gap-5">
             <div className="flex flex-col">
               <span className="text-base font-bold tracking-tight text-white">
                 Smart Roster
@@ -128,7 +150,7 @@ function AppShell() {
                 Monthly Shift Planner
               </span>
             </div>
-            <nav className="flex flex-wrap items-center gap-1">
+            <nav className="app-nav flex flex-wrap items-center gap-1">
               {navItems.map((item) => (
                 <NavLink
                   key={item.to}
@@ -148,7 +170,7 @@ function AppShell() {
               ))}
             </nav>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="app-header-tools flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <button
                 type="button"
@@ -204,7 +226,7 @@ function AppShell() {
             >
               How this works
             </button>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#E8D2B5]">
+            <div className="app-role-controls flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#E8D2B5]">
               <span>Viewing as:</span>
               <select
                 aria-label="Viewing as role"
@@ -260,6 +282,11 @@ function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        {(startup?.status === 'failed' || startupQuery.isError) && (
+          <div role="alert" className="mb-4 rounded-md border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            {startup?.message || 'Roster preparation status could not be checked. Retrying automatically.'}
+          </div>
+        )}
         <Routes>
           <Route
             path="/"

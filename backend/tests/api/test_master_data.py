@@ -8,19 +8,19 @@ from app.seed import seed_database
 def test_seed_idempotent_and_expected_counts(db_session):
     first = seed_database(db_session)
     assert first["pods"] == 4
-    assert first["employees"] == 36
+    assert first["employees"] == 38
     assert first["brands"] == 30
     assert first["processes"] == 62
-    assert first["holidays"] == 14
+    assert first["holidays"] == 12
 
     second = seed_database(db_session)
     assert second == {"skipped": 1}
 
     assert db_session.execute(select(func.count(Pod.id))).scalar_one() == 4
-    assert db_session.execute(select(func.count(Employee.id))).scalar_one() == 36
+    assert db_session.execute(select(func.count(Employee.id))).scalar_one() == 38
     assert db_session.execute(select(func.count(Brand.id))).scalar_one() == 30
     assert db_session.execute(select(func.count(Process.id))).scalar_one() == 62
-    assert db_session.execute(select(func.count(PublicHoliday.id))).scalar_one() == 14
+    assert db_session.execute(select(func.count(PublicHoliday.id))).scalar_one() == 12
 
 
 def test_master_data_crud_and_guards(client):

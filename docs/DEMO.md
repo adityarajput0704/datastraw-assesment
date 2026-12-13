@@ -1,25 +1,30 @@
 # How to Demo Smart Roster in 4 Minutes
 
-Follows Section 18 of [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) against the seeded **December 2026 (`2026-12`)** dataset (with **November 2026 (`2026-11`)** seeded as a read-only published historical archive).
+Start on **Home**. A seeded deployment selects the next-month plan after its background build is ready. The seeded December 2026 records remain available for the leave-impact example.
 
-## 0:00 — Home Checklist & Build Draft
-- Open **Home** (`/`) and point out the plain-language 3-step checklist (`Check the inputs`, `Build the schedule`, `Fix problems and publish`), status banner (`Draft ready. 7 problems stop you from publishing.`), and `What needs your attention`.
-- Optionally open **Schedule** (`/roster`) → **Build new draft** → **Build draft** to generate a fresh December 2026 draft live in a few seconds.
+## 0:00 — Decisions waiting
 
-## 0:45 — Show the Problem Groups
-- Click **Problems** (`/issues`) and walk through **Setup problems (1)** (`Crestline ACC has nobody assigned`) and **Schedule problems (6)** (`Kinetix`, `Skyline`, `Crestline NDR`, `PureLeaf CS`).
-- Point out that every group tells a clear story with plain dates (`Tue 1 Dec`), a recommended **Apply this fix** button, **See other options**, and **Show on schedule**.
+- Point out the roster month and the Home summary.
+- Walk through **Waiting for approval**, **Needs your judgement**, and **Done for you** to show decisions waiting, risks that need a person, and actions already completed automatically.
+- Open **Schedule** (`/roster`) to inspect the prepared plan.
 
-## 1:30 — Open Aarav's Leave, See the Impact, Approve and Cover
-- Open **Leaves** (`/leaves`) and find **Aarav's** waiting request (`Mon 14 Dec` – `Wed 16 Dec` on `Glowbar`).
-- Click **See what happens if I approve** — show the plain-English impact summary (`Glowbar CS`, `ACC`, `NDR` uncovered; suggested cover **Isha**).
-- Click **Approve and cover with Isha** to approve the leave, re-check the draft, and assign Isha automatically.
+## 0:45 — Problems and risks
 
-## 2:15 — Fix a Problem & Edit a Cell Manually
-- Return to **Problems** and fix `Crestline ACC` via **Assign someone to Crestline ACC** in **Team & Rules**, and apply one-click recommended fixes on schedule gaps.
-- Open **Schedule** (`/roster`): hover any cell for a full-sentence tooltip, click a red dot to inspect/fix via the slide-over side panel, and click a `W` box to change it to **Weekly off** -> **Save & Lock** (showing the 🔒 lock icon and instant problem update).
+- Open **Problems** (`/issues`) and switch between **Setup problems** and **Schedule problems**.
+- Explain the difference between setup staffing issues and uncovered schedule work. Show a recommended **Apply this fix**, **See other options**, or **Show on schedule** action.
+- Use **Leave as is** with a written reason to demonstrate explicit risk acceptance, or use **Auto-fix nearby shifts** to preview a repair before applying it.
 
-## 3:15 — Client Coverage, Leave as is & Publish
-- Open **Client Coverage** (`/coverage`) to show the colour-first client grid (`Show only clients with problems` on by default, `Missing 1` only on gap cells).
-- Back on **Problems**, click **Leave as is** on any remaining unavoidable gap, enter a written reason, and click **Publish**.
-- Open **History** (`/audit`) to show every change logged in plain English sentences.
+## 1:30 — Leave impact
+
+- Open **Leaves** (`/leaves`) and find Aarav's seeded request (`Mon 14 Dec` to `Wed 16 Dec`) for `Glowbar`.
+- Click **See what happens if I approve**, then **Approve and cover with Isha** to show the impact preview and follow-up schedule repair.
+
+## 2:30 — Schedule changes
+
+- Return to **Schedule** (`/roster`), inspect a cell tooltip, and make a weekly-off edit to show the immediate problem-count update.
+- Return to **Problems** and inspect the repair preview or apply a suggested fix.
+
+## 3:15 — Publish and automatic-fix history
+
+- Resolve blockers or record accepted risks, then publish when the server indicates the plan is ready.
+- The Home **Done for you** section summarizes automatic work. Open **History** (`/audit`) to inspect the auto-fix log and other audit entries.

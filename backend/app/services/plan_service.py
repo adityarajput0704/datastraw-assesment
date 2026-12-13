@@ -3,11 +3,13 @@
 from datetime import datetime, timezone
 import datetime as dt
 import logging
+import os
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import get_settings
 from app.engines.calendar_engine import is_operating, required
 from app.engines.preflight import run_preflight
 from app.engines.snapshot import CoverageCellData, EntryData, Snapshot
@@ -121,6 +123,8 @@ def execute_generation_job(job_id: int, bind) -> None:
             override_settings["rest_vs_coverage"] = str(options["rest_vs_coverage"])
         if "time_limit_seconds" in options and options["time_limit_seconds"] is not None:
             override_settings["solver_time_limit_seconds"] = int(options["time_limit_seconds"])
+        if "SOLVER_TIME_LIMIT_SECONDS" in os.environ:
+            override_settings["solver_time_limit_seconds"] = get_settings().solver_time_limit_seconds
 
         snapshot = build_snapshot(db, job.month, override_settings=override_settings or None)
         preflight = run_preflight(snapshot)

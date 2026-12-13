@@ -35,67 +35,89 @@ A single pure coverage module ([coverage.py](backend/app/engines/coverage.py)) p
 
 ## Setup & Running (Local Development)
 
-### Backend
+### Local setup
+
+Requirements: Python 3.12 and Node.js 20.
+
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp ../.env.example .env
+```
+
+For seeded local data, set `SEED_ON_STARTUP=true` in `.env`, then run:
+
+```bash
 alembic upgrade head
-python -m app.seed
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
+In another terminal, run the Vite development server:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 ### Running Tests
 ```bash
-# Backend (pytest unit, engine, invariant, 200-dataset fuzzing, role, and API tests)
-cd backend && .venv/bin/pytest -v
+# Backend
+cd backend && .venv/bin/python -m pytest -q
 
-# Proof report (coverage, causes, rest rules, floater usage)
+# Optional proof report
 cd backend && .venv/bin/python -m app.report --month 2027-01 --seed 42
 
-# Frontend (16 Vitest tests including Ground Rule 2 No-Jargon verification + production build)
+# Frontend tests and production build
 cd frontend && npm test && npm run build
 ```
 
-### Docker (Single-Image Deployment)
-The root `Dockerfile` runs a multi-stage build: Stage 1 compiles the React SPA into static assets, and Stage 2 installs Python 3.12 dependencies, copies `backend/`, copies the built static SPA to `/app/static`, runs `alembic upgrade head`, and starts FastAPI (`SEED_ON_STARTUP=true` seeds sample data automatically when the database is empty):
+### Docker
+
+The root multi-stage Dockerfile builds the React SPA with Node 20, installs the Python 3.12 backend and serves both from one non-root container. It runs migrations before starting one Uvicorn worker. With `SEED_ON_STARTUP=true`, it seeds an empty database and prepares the next month's plan in a background solver job.
+
 ```bash
 docker build -t smart-roster .
-docker run -p 8000:8000 -e SEED_ON_STARTUP=true smart-roster
+docker run --rm -p 8000:8000 -e SEED_ON_STARTUP=true smart-roster
 ```
-*(Note: If deployed on a free-tier hosting service, expect a cold-start delay on the first request after inactivity.)*
+
+Open `http://localhost:8000`; `/health` is the container health endpoint and `/api/v1/docs` is the API reference.
+
+### Architecture overview
+
+- FastAPI serves the React single-page app and versioned API routes under `/api/v1`.
+- SQLAlchemy 2.0 and Alembic manage SQLite by default, with PostgreSQL supported through `DATABASE_URL`.
+- Plan generation uses the existing OR-Tools CP-SAT solver and persisted solver-job polling; APScheduler runs as a single in-process scheduler.
+- Vite compiles the JavaScript frontend during the Docker build. FastAPI serves the static build and falls back to `index.html` for client-side routes.
+
+### Deployment
+
+Render deployment guide: [DEPLOY.md](DEPLOY.md). Deployment URL: `https://YOUR-SERVICE.onrender.com`.
 
 ---
 
 ## How to Demo in 4 Minutes
 
-Walk through the seeded **December 2026** roster from **Home** using only UI buttons:
+Walk through the automatically prepared next-month roster from **Home** using only UI buttons. The seeded December 2026 records remain available for the leave-impact example.
 
-1. **0:00 — Open Home & Build Draft:**
-   - Start at **Home** (`December 2026 roster`). Point out the 3-step checklist, `Clients covered` metric, `Leave requests waiting: 1`, and `What needs your attention`.
-   - Optionally open **Schedule** -> **Build new draft** -> **Build draft** to generate a fresh December 2026 version live in a few seconds (auto-cover runs automatically after the solver finishes).
-2. **0:45 — Show the Problem Groups:**
-   - Click **Problems** in the top bar (or `Fix problems` from Home) to show the **Setup problems (1)** (`Crestline ACC has nobody assigned`) and **Schedule problems (6)** (single-person weekly off on `Kinetix`/`Skyline`, Aditya's last working day on `Skyline CS`, Om starting mid-month on `Crestline NDR`, Ananya's leave on `PureLeaf CS` when backup `Vikram` is busy on `NovaCare`).
-   - Show the **Why** line, **Recommended fix**, **See other options**, and **Show on schedule** links.
-3. **1:30 — Open Aarav's Leave, See the Impact, Approve and Cover:**
+1. **0:00 — Open Home and review decisions:**
+   - Point out the roster month, summary, and the three inbox sections: **Waiting for approval**, **Needs your judgement**, and **Done for you**. These show decisions waiting, risks needing a person, and completed automatic fixes.
+   - Open **Schedule** (`/roster`) to see the prepared plan; use **Build new draft** only when a fresh draft is needed.
+2. **0:45 — Review problems and risks:**
+   - Open **Problems** (`/issues`) and switch between **Setup problems** and **Schedule problems**. Explain that setup issues need staffing decisions and schedule issues represent uncovered work or accepted risk.
+   - Demonstrate a recommended **Apply this fix**, **See other options**, **Show on schedule**, or **Leave as is** with a written reason. Use **Auto-fix nearby shifts** to preview a repair before applying it.
+3. **1:30 — Open Aarav's seeded leave and see the impact:**
    - Open **Leaves** and find **Aarav's** waiting request (`Mon 14 Dec` – `Wed 16 Dec` on `Glowbar`).
    - Click **See what happens if I approve** — point out the plain summary showing `Glowbar` would lose coverage on all 3 days and recommending **Isha**.
    - Click **Approve and cover with Isha** to approve the leave, re-check the draft, and assign Isha automatically.
-4. **2:15 — Fix a Problem & Edit a Cell Manually:**
-   - Return to **Problems**, fix remaining schedule gaps with one-click **Apply this fix** (e.g., assign backup or move leave) or fix **Crestline ACC** via **Assign someone to Crestline ACC** in **Team & Rules**.
-   - Open **Schedule**, hover a box to show full-sentence tooltips, click any `W` or `WO` box to change it (`Weekly off` -> **Save & Lock**), and show the 🔒 lock icon plus instant problem count update. Click a red dot to show the side panel with **Apply this fix**.
-5. **3:15 — Leave Unavoidable Gaps with a Reason & Publish:**
-   - Back on **Problems**, for any remaining unavoidable gap, click **Leave as is**, enter a reason (e.g., `"Low-volume day covered by lead handover"`), and click **Save reason**.
-   - Click **Publish** once blockers drop to 0, then show **History** recording every action as readable English sentences.
+4. **2:15 — Fix a problem and inspect the automatic-fix log:**
+   - In **Problems**, review the open risk groups and try **Auto-fix nearby shifts**. The Home **Done for you** section summarizes automatic actions; **History** (`/audit`) records them with the rest of the audit trail.
+   - In **Schedule**, hover a cell for its explanation, edit a weekly off, and inspect the updated problem count.
+5. **3:15 — Publish and review history:**
+   - Resolve open blockers or leave an unavoidable risk with a written reason. Publish when the server reports the plan is ready.
+   - Open **History** to review the resulting audit entries in plain language.
 
 ---
 
@@ -146,3 +168,10 @@ Constraints follow four strict priority levels: (1) Fixed facts, (2) Rest rules,
 2. **True intraday shift scheduling:** Promote `shift_start`/`shift_end` from overlap checks to full shift-window coverage and handover validation.
 3. **External notifications & exports:** Add `.xlsx` export and Slack/email alerts alongside the in-app notification bell.
 4. **Expanded multi-month fuzzing:** Add property-based tests over multi-month transitions, rolling carry-in streaks, and complex partial-week joiner/leaver interactions.
+
+## Known limits
+
+- relief floaters have little spare capacity in busy weeks
+- roles use a demo switcher, not a real login
+- SQLite data resets on redeploy (use Postgres for persistence)
+- free hosting has a cold start and a slow solver

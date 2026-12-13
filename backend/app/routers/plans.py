@@ -2,8 +2,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
+from app.models.enums import JobStatus, PlanStatus
 from app.models.roster import RosterPlan, SolverJob
 from app.schemas.plans import PlanGenerateRequest, PlanSummaryOut, SolverJobOut
 from app.services.month_guard import current_month
@@ -28,6 +30,47 @@ from app.services.plan_service import (
 )
 
 router = APIRouter(tags=["plans"])
+
+
+def _next_month(month: str) -> str:
+    year, month_number = map(int, month.split("-"))
+    if month_number == 12:
+        return f"{year + 1:04d}-01"
+    return f"{year:04d}-{month_number + 1:02d}"
+
+
+@router.get("/startup")
+def get_startup_status(db: Session = Depends(get_db)):
+    from app.services.month_guard import current_month
+
+    target_month = _next_month(current_month())
+    if not get_settings().seed_on_startup:
+        return {"status": "ready", "month": target_month, "plan_id": None}
+
+    plan = db.execute(
+        select(RosterPlan).where(
+            RosterPlan.month == target_month,
+            RosterPlan.status != PlanStatus.ARCHIVED,
+        )
+    ).scalars().first()
+    if plan is not None:
+        return {"status": "ready", "month": target_month, "plan_id": plan.id}
+
+    job = db.execute(
+        select(SolverJob)
+        .where(SolverJob.month == target_month)
+        .order_by(SolverJob.id.desc())
+    ).scalars().first()
+    if job is not None and job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
+        return {"status": "preparing", "month": target_month, "plan_id": None}
+    if job.status == JobStatus.DONE and job.plan_id:
+        return {"status": "ready", "month": target_month, "plan_id": job.plan_id}
+    return {
+        "status": "failed",
+        "month": target_month,
+        "plan_id": None,
+        "message": "The first roster could not be prepared. You can try building it from Home.",
+    }
 
 
 @router.get("/dashboard")

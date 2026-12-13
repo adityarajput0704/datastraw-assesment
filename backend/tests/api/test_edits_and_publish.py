@@ -91,9 +91,27 @@ def test_manual_edits_concurrency_acknowledge_and_publish_gate(client, db_sessio
         assert ack.status_code == 200
         assert ack.json()["state"] == "ACKNOWLEDGED"
 
+    # Approve the required setup proposal before publishing
+    inbox = client.get("/api/v1/inbox?month=2026-12").json()
+    staffing_proposals = [
+        item for item in inbox["waiting_for_approval"] if item["kind"] == "staffing_proposal"
+    ]
+    assert staffing_proposals
+    for staffing_proposal in staffing_proposals:
+        proposal_approval = client.post(
+            "/api/v1/inbox/decide",
+            json={
+                "kind": "staffing_proposal",
+                "employee_id": staffing_proposal["employee_id"],
+                "process_id": staffing_proposal["process_id"],
+                "month": "2026-12",
+            },
+        )
+        assert proposal_approval.status_code == 200
+
     # Now publish succeeds and records holiday work comp-off credits
     pub_ok = client.post(f"/api/v1/plans/{plan_id}/publish")
-    assert pub_ok.status_code == 200
+    assert pub_ok.status_code == 200, pub_ok.json()
     assert pub_ok.json()["status"] == "PUBLISHED"
     assert pub_ok.json()["holiday_credits_added"] > 0
 

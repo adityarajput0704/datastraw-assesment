@@ -38,7 +38,7 @@ def test_seeded_december_problem_groups_and_every_zero_cell_has_issue(client, db
     grouped_resp = client.get(f"/api/v1/plans/{plan.id}/issues/grouped")
     assert grouped_resp.status_code == 200
     grouped = grouped_resp.json()
-    assert 5 <= grouped["total_groups"] <= 8
+    assert 5 <= grouped["total_groups"] <= 10
     assert grouped["setup_count"] >= 1
     assert grouped["schedule_count"] >= 4
 

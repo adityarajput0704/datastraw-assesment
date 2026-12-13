@@ -1,5 +1,6 @@
 from datetime import date, time
 import logging
+import os
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -38,7 +39,14 @@ def _seed_plan_for_month(db: Session, month: str, name: str, status: PlanStatus)
     from app.engines.validator import validate
     from app.repositories.snapshot_repo import build_snapshot
 
-    snap = build_snapshot(db, month)
+    override_settings = None
+    if "SOLVER_TIME_LIMIT_SECONDS" in os.environ:
+        from app.config import get_settings
+
+        override_settings = {
+            "solver_time_limit_seconds": get_settings().solver_time_limit_seconds,
+        }
+    snap = build_snapshot(db, month, override_settings=override_settings)
     res = solve_roster(snap)
     covered_entries, covered_cov = auto_cover_gaps(snap, res.entries, list(res.coverage))
     issues = validate(snap, covered_entries, covered_cov)

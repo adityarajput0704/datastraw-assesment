@@ -6,3 +6,44 @@ body {
   background-color: #F8F5F0;
   color: #2A1A19;
 }
+
+@media (max-width: 640px) {
+  .app-header-inner {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .app-header-navigation {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .app-nav {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 0.2rem;
+    scrollbar-width: thin;
+    width: 100%;
+  }
+
+  .app-nav a {
+    flex: 0 0 auto;
+  }
+
+  .app-header-tools,
+  .app-role-controls {
+    align-items: center;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .app-role-controls select {
+    max-width: min(100%, 13rem);
+  }
+}

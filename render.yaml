@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: smart-roster
+    runtime: docker
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./roster.db
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: SEED_ON_STARTUP
+        value: "true"
+      - key: SOLVER_TIME_LIMIT_SECONDS
+        value: "20"
+      - key: SOLVER_WORKERS
+        value: "1"
+      - key: TZ
+        value: Asia/Kolkata
+      - key: LOG_LEVEL
+        value: INFO
+      - key: STATIC_DIR
+        value: /app/static

@@ -9,6 +9,17 @@ export function useDashboard(month) {
   });
 }
 
+export function useStartupStatus() {
+  return useQuery({
+    queryKey: ['startup-status'],
+    queryFn: () => apiFetch('/startup'),
+    refetchInterval: (query) => {
+      const state = query.state.data?.status;
+      return state === 'preparing' || query.state.error ? 1000 : false;
+    },
+  });
+}
+
 export function usePlans(month) {
   const qs = month ? `?month=${encodeURIComponent(month)}` : '';
   return useQuery({

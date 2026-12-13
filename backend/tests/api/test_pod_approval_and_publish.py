@@ -72,6 +72,23 @@ def test_pod_approval_workflow_and_auto_revision_after_publish(client, db_sessio
             headers={"X-Role": "OPS_MANAGER"},
         )
 
+    inbox = client.get("/api/v1/inbox?month=2026-12").json()
+    staffing_proposals = [
+        item for item in inbox["waiting_for_approval"] if item["kind"] == "staffing_proposal"
+    ]
+    for proposal in staffing_proposals:
+        approved = client.post(
+            "/api/v1/inbox/decide",
+            json={
+                "kind": "staffing_proposal",
+                "employee_id": proposal["employee_id"],
+                "process_id": proposal["process_id"],
+                "month": "2026-12",
+            },
+            headers={"X-Role": "OPS_MANAGER"},
+        )
+        assert approved.status_code == 200
+
     r_pub = client.post(
         f"/api/v1/plans/{plan.id}/publish",
         headers={"X-Role": "OPS_MANAGER"},
