@@ -94,7 +94,7 @@ Open `http://localhost:8000`; `/health` is the container health endpoint and `/a
 
 ### Deployment
 
-Render deployment guide: [DEPLOY.md](DEPLOY.md). Deployment URL: `https://YOUR-SERVICE.onrender.com`.
+Render deployment guide: [DEPLOY.md](DEPLOY.md). Deployment URL: `https://smart-roster-86kp.onrender.com/roster`.
 
 ---
 
