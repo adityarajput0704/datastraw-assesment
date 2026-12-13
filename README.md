@@ -98,28 +98,6 @@ Render deployment guide: [DEPLOY.md](DEPLOY.md). Deployment URL: `https://YOUR-S
 
 ---
 
-## How to Demo in 4 Minutes
-
-Walk through the automatically prepared next-month roster from **Home** using only UI buttons. The seeded December 2026 records remain available for the leave-impact example.
-
-1. **0:00 — Open Home and review decisions:**
-   - Point out the roster month, summary, and the three inbox sections: **Waiting for approval**, **Needs your judgement**, and **Done for you**. These show decisions waiting, risks needing a person, and completed automatic fixes.
-   - Open **Schedule** (`/roster`) to see the prepared plan; use **Build new draft** only when a fresh draft is needed.
-2. **0:45 — Review problems and risks:**
-   - Open **Problems** (`/issues`) and switch between **Setup problems** and **Schedule problems**. Explain that setup issues need staffing decisions and schedule issues represent uncovered work or accepted risk.
-   - Demonstrate a recommended **Apply this fix**, **See other options**, **Show on schedule**, or **Leave as is** with a written reason. Use **Auto-fix nearby shifts** to preview a repair before applying it.
-3. **1:30 — Open Aarav's seeded leave and see the impact:**
-   - Open **Leaves** and find **Aarav's** waiting request (`Mon 14 Dec` – `Wed 16 Dec` on `Glowbar`).
-   - Click **See what happens if I approve** — point out the plain summary showing `Glowbar` would lose coverage on all 3 days and recommending **Isha**.
-   - Click **Approve and cover with Isha** to approve the leave, re-check the draft, and assign Isha automatically.
-4. **2:15 — Fix a problem and inspect the automatic-fix log:**
-   - In **Problems**, review the open risk groups and try **Auto-fix nearby shifts**. The Home **Done for you** section summarizes automatic actions; **History** (`/audit`) records them with the rest of the audit trail.
-   - In **Schedule**, hover a cell for its explanation, edit a weekly off, and inspect the updated problem count.
-5. **3:15 — Publish and review history:**
-   - Resolve open blockers or leave an unavoidable risk with a written reason. Publish when the server reports the plan is ready.
-   - Open **History** to review the resulting audit entries in plain language.
-
----
 
 ## Assumptions
 
